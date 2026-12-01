@@ -1,4 +1,5 @@
 mod commands;
+mod covers;
 mod db;
 mod detect;
 mod error;
@@ -35,6 +36,17 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::get_cover,
+            commands::list_cover_info,
+            commands::set_custom_cover,
+            commands::reset_cover,
+            commands::set_cover_hidden,
+            commands::get_covers_auto,
+            commands::set_covers_auto,
+            commands::start_cover_job,
+            commands::retry_covers,
+            commands::get_ui_prefs,
+            commands::set_ui_prefs,
             commands::get_setup_done,
             commands::set_setup_done,
             commands::hub_info,

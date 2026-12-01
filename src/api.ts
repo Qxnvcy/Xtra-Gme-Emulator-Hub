@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  CoverInfo,
   EmulatorInfo,
   Game,
   HubFolderKind,
@@ -12,6 +13,19 @@ import type {
 
 // One typed wrapper per Tauri command. Errors arrive as plain strings.
 export const api = {
+  getCover: (gameId: number) => invoke<string | null>("get_cover", { gameId }),
+  listCoverInfo: () => invoke<CoverInfo[]>("list_cover_info"),
+  setCustomCover: (gameId: number, path: string) =>
+    invoke<void>("set_custom_cover", { gameId, path }),
+  resetCover: (gameId: number) => invoke<void>("reset_cover", { gameId }),
+  setCoverHidden: (gameId: number, hidden: boolean) =>
+    invoke<void>("set_cover_hidden", { gameId, hidden }),
+  getCoversAuto: () => invoke<boolean | null>("get_covers_auto"),
+  setCoversAuto: (on: boolean) => invoke<void>("set_covers_auto", { on }),
+  startCoverJob: () => invoke<void>("start_cover_job"),
+  retryCovers: () => invoke<void>("retry_covers"),
+  getUiPrefs: () => invoke<string>("get_ui_prefs"),
+  setUiPrefs: (json: string) => invoke<void>("set_ui_prefs", { json }),
   getSetupDone: () => invoke<boolean>("get_setup_done"),
   setSetupDone: (done: boolean) => invoke<void>("set_setup_done", { done }),
   hubInfo: () => invoke<HubInfo>("hub_info"),

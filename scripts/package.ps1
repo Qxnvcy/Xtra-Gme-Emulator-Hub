@@ -26,6 +26,9 @@ if (Test-Path (Join-Path $release 'stage')) { Remove-Item (Join-Path $release 's
 New-Item -ItemType Directory -Force (Join-Path $stage 'Emulators') | Out-Null
 New-Item -ItemType Directory -Force (Join-Path $stage 'Games') | Out-Null
 Copy-Item $builtExe (Join-Path $stage 'Xtra-Gme Emulator.exe')
+# The bundled fonts' license requires shipping their notice with each copy.
+Copy-Item 'LICENSE' (Join-Path $stage 'LICENSE.txt')
+Copy-Item 'THIRD_PARTY_LICENSES.md' (Join-Path $stage 'THIRD_PARTY_LICENSES.md')
 
 Set-Content -Path (Join-Path $stage 'Emulators\README.txt') -Encoding utf8 -Value @'
 Each emulator gets its own folder in here (for example Emulators\mgba\).
@@ -58,8 +61,20 @@ finally { $archive.Dispose() }
 $local = Join-Path $release 'Xtra-Gme'
 New-Item -ItemType Directory -Force (Join-Path $local 'Emulators') | Out-Null
 New-Item -ItemType Directory -Force (Join-Path $local 'Games') | Out-Null
-Copy-Item $builtExe (Join-Path $local 'Xtra-Gme Emulator.exe') -Force
+$updatedRunCopy = $true
+try {
+    Copy-Item $builtExe (Join-Path $local 'Xtra-Gme Emulator.exe') -Force -ErrorAction Stop
+}
+catch {
+    $updatedRunCopy = $false
+}
 
 Write-Host ""
 Write-Host "Zip:        $zip"
-Write-Host "Run copy:   $(Join-Path $local 'Xtra-Gme Emulator.exe')"
+if ($updatedRunCopy) {
+    Write-Host "Run copy:   $(Join-Path $local 'Xtra-Gme Emulator.exe')"
+}
+else {
+    Write-Host "Run copy:   NOT updated - the app is still running. Close it, then run this script again" -ForegroundColor Yellow
+    Write-Host "            (or copy $builtExe over the run copy by hand)." -ForegroundColor Yellow
+}

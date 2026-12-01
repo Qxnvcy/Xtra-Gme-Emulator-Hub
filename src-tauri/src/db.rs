@@ -41,6 +41,17 @@ CREATE TABLE app_flags (
 );
 ";
 
+const SCHEMA_V4: &str = "
+CREATE TABLE covers (
+    game_id      INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+    custom_file  TEXT,
+    auto_file    TEXT,
+    matched_name TEXT,
+    auto_state   TEXT NOT NULL DEFAULT 'pending',
+    hidden       INTEGER NOT NULL DEFAULT 0
+);
+";
+
 pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -67,6 +78,30 @@ pub struct Game {
     pub emulator_override: Option<String>,
     pub play_seconds: i64,
     pub last_played: Option<i64>,
+}
+
+/// What the database knows about one game's cover.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverRow {
+    pub game_id: i64,
+    /// File name (inside Data\covers) of the image the user chose.
+    pub custom_file: Option<String>,
+    /// File name of the automatically downloaded image.
+    pub auto_file: Option<String>,
+    /// The database name the game was matched to, e.g. "Pokemon - Emerald Version (USA, Europe)".
+    pub matched_name: Option<String>,
+    /// pending | matched | unmatched | failed
+    pub auto_state: String,
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct JobGame {
+    pub id: i64,
+    pub path: String,
+    pub system: String,
+    pub title: String,
 }
 
 #[derive(Debug, Clone)]
@@ -122,7 +157,119 @@ impl Db {
                 "BEGIN; {SCHEMA_V3} PRAGMA user_version = 3; COMMIT;"
             ))?;
         }
+        if version < 4 {
+            conn.execute_batch(&format!(
+                "BEGIN; {SCHEMA_V4} PRAGMA user_version = 4; COMMIT;"
+            ))?;
+        }
         Ok(Db { conn })
+    }
+
+    // ---- cover art --------------------------------------------------------
+
+    fn ensure_cover_row(&self, game_id: i64) -> AppResult<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO covers(game_id) VALUES (?1)",
+            params![game_id],
+        )?;
+        Ok(())
+    }
+
+    fn row_to_cover(r: &rusqlite::Row) -> rusqlite::Result<CoverRow> {
+        Ok(CoverRow {
+            game_id: r.get(0)?,
+            custom_file: r.get(1)?,
+            auto_file: r.get(2)?,
+            matched_name: r.get(3)?,
+            auto_state: r.get(4)?,
+            hidden: r.get::<_, i64>(5)? != 0,
+        })
+    }
+
+    pub fn cover_row(&self, game_id: i64) -> AppResult<Option<CoverRow>> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT game_id, custom_file, auto_file, matched_name, auto_state, hidden
+                 FROM covers WHERE game_id = ?1",
+                params![game_id],
+                Self::row_to_cover,
+            )
+            .optional()?;
+        Ok(row)
+    }
+
+    pub fn list_cover_rows(&self) -> AppResult<Vec<CoverRow>> {
+        let mut st = self.conn.prepare(
+            "SELECT game_id, custom_file, auto_file, matched_name, auto_state, hidden FROM covers",
+        )?;
+        let rows = st.query_map([], Self::row_to_cover)?;
+        let out = rows.collect::<Result<Vec<_>, _>>()?;
+        Ok(out)
+    }
+
+    pub fn set_custom_cover(&self, game_id: i64, file: Option<&str>) -> AppResult<()> {
+        self.ensure_cover_row(game_id)?;
+        self.conn.execute(
+            "UPDATE covers SET custom_file = ?2, hidden = 0 WHERE game_id = ?1",
+            params![game_id, file],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_cover_hidden(&self, game_id: i64, hidden: bool) -> AppResult<()> {
+        self.ensure_cover_row(game_id)?;
+        self.conn.execute(
+            "UPDATE covers SET hidden = ?2 WHERE game_id = ?1",
+            params![game_id, hidden as i64],
+        )?;
+        Ok(())
+    }
+
+    /// Record the outcome of automatic matching for one game.
+    pub fn set_auto_cover(
+        &self,
+        game_id: i64,
+        state: &str,
+        file: Option<&str>,
+        name: Option<&str>,
+    ) -> AppResult<()> {
+        self.ensure_cover_row(game_id)?;
+        self.conn.execute(
+            "UPDATE covers SET auto_state = ?2, auto_file = ?3, matched_name = ?4 WHERE game_id = ?1",
+            params![game_id, state, file, name],
+        )?;
+        Ok(())
+    }
+
+    /// Put games the matcher gave up on back in the queue ("look again").
+    pub fn requeue_unmatched_covers(&self) -> AppResult<usize> {
+        let n = self.conn.execute(
+            "UPDATE covers SET auto_state = 'pending' WHERE auto_state = 'unmatched' AND custom_file IS NULL",
+            [],
+        )?;
+        Ok(n)
+    }
+
+    /// Games that still need an automatic cover lookup.
+    pub fn games_for_cover_job(&self) -> AppResult<Vec<JobGame>> {
+        let mut st = self.conn.prepare(
+            "SELECT g.id, g.path, g.system, g.title
+             FROM games g LEFT JOIN covers c ON c.game_id = g.id
+             WHERE c.game_id IS NULL
+                OR (c.custom_file IS NULL AND c.hidden = 0 AND c.auto_state IN ('pending', 'failed'))
+             ORDER BY g.id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(JobGame {
+                id: r.get(0)?,
+                path: r.get(1)?,
+                system: r.get(2)?,
+                title: r.get(3)?,
+            })
+        })?;
+        let out = rows.collect::<Result<Vec<_>, _>>()?;
+        Ok(out)
     }
 
     /// Simple on/off switches the app remembers (e.g. "first-launch setup done").
@@ -136,6 +283,28 @@ impl Db {
             )
             .optional()?;
         Ok(v.as_deref() == Some("1"))
+    }
+
+    /// Small text values (e.g. the saved appearance choices as JSON).
+    pub fn setting(&self, name: &str) -> AppResult<Option<String>> {
+        let v: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM app_flags WHERE name = ?1",
+                params![name],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(v)
+    }
+
+    pub fn set_setting(&self, name: &str, value: &str) -> AppResult<()> {
+        self.conn.execute(
+            "INSERT INTO app_flags(name, value) VALUES (?1, ?2)
+             ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+            params![name, value],
+        )?;
+        Ok(())
     }
 
     pub fn set_flag(&self, name: &str, on: bool) -> AppResult<()> {

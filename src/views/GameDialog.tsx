@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { formatLastPlayed, formatPlaytime } from "../format";
 import type { EmulatorInfo, Game } from "../types";
+import Cover from "./Cover";
 
 interface Props {
   game: Game;
@@ -10,6 +11,7 @@ interface Props {
   onPlay: (id: number) => void;
   onChanged: () => void;
   onError: (msg: string) => void;
+  coverVersion: number;
 }
 
 export default function GameDialog({
@@ -19,6 +21,7 @@ export default function GameDialog({
   onPlay,
   onChanged,
   onError,
+  coverVersion,
 }: Props) {
   const [log, setLog] = useState("");
   const options = emulators.filter((e) => e.systems.includes(game.system));
@@ -48,6 +51,9 @@ export default function GameDialog({
     <div className="overlay" onClick={onClose}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
         <h2>{game.title}</h2>
+        <div style={{ maxWidth: 260 }}>
+          <Cover game={game} version={coverVersion} />
+        </div>
         <dl className="kv">
           <dt>System</dt>
           <dd>{game.systemName}</dd>

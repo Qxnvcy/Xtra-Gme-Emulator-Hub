@@ -10,7 +10,7 @@ use crate::db::{Game, RomFolder};
 use crate::error::AppError;
 use crate::registry::{Entry, ManifestPreview, Origin, Registry};
 use crate::state::AppState;
-use crate::{installer, launcher, scanner, systems};
+use crate::{covers, installer, launcher, scanner, systems};
 
 type CmdResult<T> = Result<T, AppError>;
 
@@ -184,6 +184,146 @@ pub fn get_setup_done(state: State<'_, AppState>) -> CmdResult<bool> {
 #[tauri::command]
 pub fn set_setup_done(state: State<'_, AppState>, done: bool) -> CmdResult<()> {
     state.db()?.set_flag(SETUP_FLAG, done)
+}
+
+// ---------------------------------------------------------------- covers ---
+
+const COVERS_AUTO_KEY: &str = "covers_auto";
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverInfo {
+    pub game_id: i64,
+    /// "custom" (your image), "auto" (downloaded), or "none".
+    pub source: String,
+    pub hidden: bool,
+    /// pending | matched | unmatched | failed
+    pub state: String,
+    pub matched_name: Option<String>,
+}
+
+/// The cover image for a game as a `data:` URL, or None if it has none.
+#[tauri::command]
+pub fn get_cover(state: State<'_, AppState>, game_id: i64) -> CmdResult<Option<String>> {
+    let row = state.db()?.cover_row(game_id)?;
+    Ok(row.and_then(|r| covers::cover_data_url(&state.paths, &r)))
+}
+
+#[tauri::command]
+pub fn list_cover_info(state: State<'_, AppState>) -> CmdResult<Vec<CoverInfo>> {
+    let rows = state.db()?.list_cover_rows()?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let source = if r.custom_file.is_some() {
+                "custom"
+            } else if r.auto_file.is_some() {
+                "auto"
+            } else {
+                "none"
+            };
+            CoverInfo {
+                game_id: r.game_id,
+                source: source.to_string(),
+                hidden: r.hidden,
+                state: r.auto_state,
+                matched_name: r.matched_name,
+            }
+        })
+        .collect())
+}
+
+/// Use an image file the user picked as a game's cover.
+#[tauri::command]
+pub fn set_custom_cover(state: State<'_, AppState>, game_id: i64, path: String) -> CmdResult<()> {
+    if state.db()?.get_game(game_id)?.is_none() {
+        return Err(AppError::msg("game not found"));
+    }
+    // Decode and resize without holding the database lock.
+    let file = covers::make_custom_thumbnail(&state.paths, game_id, Path::new(&path))?;
+    state.db()?.set_custom_cover(game_id, Some(&file))
+}
+
+/// Drop the user's own image (and un-hide), falling back to the automatic one.
+#[tauri::command]
+pub fn reset_cover(state: State<'_, AppState>, game_id: i64) -> CmdResult<()> {
+    state.db()?.set_custom_cover(game_id, None)?;
+    let _ = std::fs::remove_file(state.paths.covers().join(format!("{game_id}-custom.png")));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_cover_hidden(state: State<'_, AppState>, game_id: i64, hidden: bool) -> CmdResult<()> {
+    state.db()?.set_cover_hidden(game_id, hidden)
+}
+
+/// None = never asked; Some(true/false) = the user's answer.
+#[tauri::command]
+pub fn get_covers_auto(state: State<'_, AppState>) -> CmdResult<Option<bool>> {
+    Ok(state
+        .db()?
+        .setting(COVERS_AUTO_KEY)?
+        .map(|v| v == "1"))
+}
+
+/// Turn automatic cover download on or off. Turning it on starts a lookup.
+#[tauri::command]
+pub fn set_covers_auto(app: AppHandle, state: State<'_, AppState>, on: bool) -> CmdResult<()> {
+    state
+        .db()?
+        .set_setting(COVERS_AUTO_KEY, if on { "1" } else { "0" })?;
+    if on {
+        spawn_cover_job(app);
+    }
+    Ok(())
+}
+
+fn spawn_cover_job(app: AppHandle) {
+    std::thread::spawn(move || covers::run_job(&app));
+}
+
+/// Look for covers now, if the user has agreed to automatic download.
+#[tauri::command]
+pub fn start_cover_job(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    let on = state.db()?.setting(COVERS_AUTO_KEY)?.as_deref() == Some("1");
+    if on {
+        spawn_cover_job(app);
+    }
+    Ok(())
+}
+
+/// "Look again" for games that had no match: refresh the game databases too.
+#[tauri::command]
+pub fn retry_covers(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    state.db()?.requeue_unmatched_covers()?;
+    covers::clear_dat_cache(&state.paths);
+    let on = state.db()?.setting(COVERS_AUTO_KEY)?.as_deref() == Some("1");
+    if on {
+        spawn_cover_job(app);
+    }
+    Ok(())
+}
+
+const UI_PREFS_KEY: &str = "ui_prefs";
+
+/// The saved appearance choices as a JSON string ("" if never saved).
+#[tauri::command]
+pub fn get_ui_prefs(state: State<'_, AppState>) -> CmdResult<String> {
+    Ok(state.db()?.setting(UI_PREFS_KEY)?.unwrap_or_default())
+}
+
+/// Save appearance choices. Must be a small JSON object; the UI validates the
+/// individual values against its own known themes and fonts when loading.
+#[tauri::command]
+pub fn set_ui_prefs(state: State<'_, AppState>, json: String) -> CmdResult<()> {
+    if json.len() > 4096 {
+        return Err(AppError::msg("appearance settings are too large"));
+    }
+    let value: serde_json::Value = serde_json::from_str(&json)?;
+    if !value.is_object() {
+        return Err(AppError::msg("appearance settings must be a JSON object"));
+    }
+    state.db()?.set_setting(UI_PREFS_KEY, &json)
 }
 
 // ------------------------------------------------------------ emulators ---

@@ -1,6 +1,11 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import type { Game } from "../types";
 import { formatPlaytime } from "../format";
+import { systemColor } from "../theme/prefs";
+import Cover from "./Cover";
+
+const sysStyle = (id: string): CSSProperties =>
+  ({ "--sys": systemColor(id) }) as CSSProperties;
 
 interface Props {
   games: Game[];
@@ -8,6 +13,10 @@ interface Props {
   onPlay: (id: number) => void;
   onGoSettings: () => void;
   onOpenGames: () => void;
+  coverVersion: number;
+  /** null = the user hasn't been asked about automatic cover download yet. */
+  coversAuto: boolean | null;
+  onAnswerCovers: (on: boolean) => void;
 }
 
 export default function LibraryView({
@@ -16,6 +25,9 @@ export default function LibraryView({
   onPlay,
   onGoSettings,
   onOpenGames,
+  coverVersion,
+  coversAuto,
+  onAnswerCovers,
 }: Props) {
   const [system, setSystem] = useState<string>("all");
   const [query, setQuery] = useState("");
@@ -55,6 +67,26 @@ export default function LibraryView({
 
   return (
     <>
+      {coversAuto === null && (
+        <div className="banner" role="region" aria-label="Cover art">
+          <p>
+            <strong>Download cover art for your games?</strong>
+            <br />
+            <span className="muted">
+              Xtra-Gme identifies each cartridge game and fetches its box art from
+              libretro's public collection on GitHub. That sends the names of your
+              games to GitHub; nothing else leaves your PC. You can change this any
+              time in Customization.
+            </span>
+          </p>
+          <span style={{ display: "flex", gap: 8 }}>
+            <button onClick={() => onAnswerCovers(false)}>No thanks</button>
+            <button className="primary" onClick={() => onAnswerCovers(true)}>
+              Yes, download covers
+            </button>
+          </span>
+        </div>
+      )}
       <div className="toolbar">
         <input
           placeholder="Search games…"
@@ -71,6 +103,8 @@ export default function LibraryView({
           <button
             key={id}
             className={`chip ${system === id ? "active" : ""}`}
+            data-sys={id}
+            style={sysStyle(id)}
             onClick={() => setSystem(id)}
           >
             {name}
@@ -80,8 +114,15 @@ export default function LibraryView({
 
       <div className="grid">
         {shown.map((g) => (
-          <div key={g.id} className="card" onClick={() => onOpen(g.id)}>
+          <div
+            key={g.id}
+            className="card"
+            data-sys={g.system}
+            style={sysStyle(g.system)}
+            onClick={() => onOpen(g.id)}
+          >
             <div className="card-title">{g.title}</div>
+            <Cover game={g} version={coverVersion} />
             <div className="card-sub">{g.systemName}</div>
             <div className="card-sub">{formatPlaytime(g.playSeconds)}</div>
             <button

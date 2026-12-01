@@ -106,6 +106,22 @@ export interface GameExited {
   seconds: number;
 }
 
+export interface CoverInfo {
+  gameId: number;
+  /** "custom" = your own image, "auto" = downloaded, "none" = no cover. */
+  source: "custom" | "auto" | "none";
+  hidden: boolean;
+  /** pending | matched | unmatched | failed */
+  state: string;
+  matchedName: string | null;
+}
+
+export interface CoverJobEvent {
+  running: boolean;
+  done: number;
+  total: number;
+}
+
 export interface Notice {
   kind: "info" | "error";
   text: string;

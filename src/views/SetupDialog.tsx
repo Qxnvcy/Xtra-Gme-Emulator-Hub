@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "../api";
 import { formatBytes } from "../format";
+import { systemColor } from "../theme/prefs";
 import type { EmulatorInfo, InstallProgress } from "../types";
 
 const MAKER: Record<string, string> = {
@@ -175,6 +176,8 @@ export default function SetupDialog({ emulators, onFinished, onChanged, onOpenGa
                       <label
                         key={c.id}
                         className={`copt ${selected.has(c.id) ? "on" : ""}`}
+                        data-sys={c.id}
+                        style={{ "--sys": systemColor(c.id) } as CSSProperties}
                       >
                         <input
                           type="checkbox"

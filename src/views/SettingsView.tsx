@@ -1,12 +1,8 @@
 import { useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
-import type {
-  EmulatorInfo,
-  HubFolderKind,
-  RomFolder,
-  ScanReport,
-} from "../types";
+import { summarizeScan } from "../format";
+import type { EmulatorInfo, HubFolderKind, RomFolder } from "../types";
 
 interface Props {
   folders: RomFolder[];
@@ -17,21 +13,6 @@ interface Props {
   onChanged: () => void;
   onError: (msg: string) => void;
   onInfo: (msg: string) => void;
-}
-
-function summarize(reports: ScanReport[]): string {
-  const added = reports.reduce((n, r) => n + r.upserted, 0);
-  const removed = reports.reduce((n, r) => n + r.removed, 0);
-  const skipped = reports.reduce((n, r) => n + r.skippedAmbiguous, 0);
-  const errors = reports.reduce((n, r) => n + r.errors, 0);
-  let text = `Scan finished: ${added} game(s) found, ${removed} removed.`;
-  if (skipped > 0) {
-    text += ` ${skipped} disc/image file(s) skipped because their type is ambiguous (support for those arrives with disc-based emulators).`;
-  }
-  if (errors > 0) {
-    text += ` ${errors} folder(s) or file(s) could not be read; nothing was removed from those.`;
-  }
-  return text;
 }
 
 export default function SettingsView({
@@ -62,8 +43,9 @@ export default function SettingsView({
   const rescan = async () => {
     setBusy(true);
     try {
-      onInfo(summarize(await api.rescan()));
+      onInfo(summarizeScan(await api.rescan()));
       onChanged();
+      void api.startCoverJob();
     } catch (err) {
       onError(String(err));
     } finally {

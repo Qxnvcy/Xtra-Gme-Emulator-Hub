@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
 import type {
+  CoverInfo,
+  CoverJobEvent,
   EmulatorInfo,
   Game,
   GameExited,
@@ -9,16 +11,38 @@ import type {
   Notice,
   RomFolder,
 } from "./types";
+import CoversSection from "./views/CoversSection";
+import HomeView from "./views/HomeView";
+import { summarizeScan } from "./format";
+import { invalidateCover } from "./views/Cover";
 import LibraryView from "./views/LibraryView";
 import GameDialog from "./views/GameDialog";
 import EmulatorsView from "./views/EmulatorsView";
 import SettingsView from "./views/SettingsView";
 import SetupDialog from "./views/SetupDialog";
+import CustomizeView from "./views/CustomizeView";
+import LoadingScreen, { LOADING_STEPS } from "./views/LoadingScreen";
+import {
+  DEFAULT_PREFS,
+  applyPrefs,
+  parsePrefs,
+  prefersReducedMotion,
+  type UiPrefs,
+} from "./theme/prefs";
 
-type Tab = "library" | "emulators" | "settings";
+type Tab = "home" | "library" | "emulators" | "settings" | "customize";
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "home", label: "Home" },
+  { id: "library", label: "Library" },
+  { id: "emulators", label: "Emulators" },
+  { id: "settings", label: "Settings" },
+  { id: "customize", label: "Customization" },
+];
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("library");
+  const [tab, setTab] = useState<Tab>("home");
+  const [refreshing, setRefreshing] = useState(false);
   const [games, setGames] = useState<Game[]>([]);
   const [emulators, setEmulators] = useState<EmulatorInfo[]>([]);
   const [folders, setFolders] = useState<RomFolder[]>([]);
@@ -26,11 +50,98 @@ export default function App() {
   const [openGameId, setOpenGameId] = useState<number | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [showSetup, setShowSetup] = useState(false);
+  const [prefs, setPrefs] = useState<UiPrefs>(DEFAULT_PREFS);
+  // The loading screen starts visible so the app never flashes half-built;
+  // it hides itself right away if the user has turned it off.
+  const [loading, setLoading] = useState({ show: true, step: 0 });
+  const advance = useCallback(
+    (step: number) =>
+      setLoading((l) => (l.show ? { ...l, step: Math.max(l.step, step) } : l)),
+    [],
+  );
+  const finishLoading = useCallback(() => setLoading({ show: false, step: 0 }), []);
+  // Cover art: null = the user hasn't been asked about automatic download yet.
+  const [coversAuto, setCoversAuto] = useState<boolean | null>(null);
+  const [coverVersion, setCoverVersion] = useState(0);
+  const [coverInfo, setCoverInfo] = useState<Record<number, CoverInfo>>({});
+  const [coverJob, setCoverJob] = useState<CoverJobEvent | null>(null);
 
   const showError = useCallback(
     (text: string) => setNotice({ kind: "error", text }),
     [],
   );
+
+  const refreshCoverInfo = useCallback(async () => {
+    try {
+      const list = await api.listCoverInfo();
+      setCoverInfo(Object.fromEntries(list.map((c) => [c.gameId, c])));
+    } catch {
+      /* the covers list is optional; ignore */
+    }
+  }, []);
+
+  const bumpCovers = useCallback(() => {
+    setCoverVersion((v) => v + 1);
+    void refreshCoverInfo();
+  }, [refreshCoverInfo]);
+
+  useEffect(() => {
+    void api.getCoversAuto().then(setCoversAuto).catch(() => undefined);
+    void refreshCoverInfo();
+  }, [refreshCoverInfo]);
+
+  // The background lookup tells us when a game's cover changes, and its progress.
+  useEffect(() => {
+    const u1 = listen<{ gameId: number }>("covers-updated", (ev) => {
+      invalidateCover(ev.payload.gameId);
+      bumpCovers();
+    });
+    const u2 = listen<CoverJobEvent>("covers-job", (ev) => setCoverJob(ev.payload));
+    return () => {
+      void u1.then((f) => f());
+      void u2.then((f) => f());
+    };
+  }, [bumpCovers]);
+
+  const answerCovers = async (on: boolean) => {
+    try {
+      await api.setCoversAuto(on);
+      setCoversAuto(on);
+    } catch (err) {
+      showError(String(err));
+    }
+  };
+
+  // Appearance: load what was saved, apply it to the page, save every change.
+  useEffect(() => {
+    applyPrefs(prefs);
+  }, [prefs]);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const saved = parsePrefs(await api.getUiPrefs());
+        setPrefs(saved);
+        if (!saved.bootAnimation || prefersReducedMotion()) finishLoading();
+        else advance(1);
+      } catch {
+        /* keep the defaults if the saved choices can't be read */
+        advance(1);
+      }
+    })();
+  }, [advance, finishLoading]);
+
+  // "Preview loading screen" in Customization: a short simulated start.
+  const previewLoading = () => {
+    setLoading({ show: true, step: 0 });
+    [1, 2, 3, 4].forEach((n) => window.setTimeout(() => advance(n), n * 500));
+  };
+
+  const updatePrefs = (patch: Partial<UiPrefs>) => {
+    const next = { ...prefs, ...patch };
+    setPrefs(next);
+    api.setUiPrefs(JSON.stringify(next)).catch((err) => showError(String(err)));
+  };
   const showInfo = useCallback(
     (text: string) => setNotice({ kind: "info", text }),
     [],
@@ -53,11 +164,28 @@ export default function App() {
     }
   }, [showError]);
 
+  // The top-bar Refresh button: rescan the game folders, reload everything,
+  // and look for any covers that are still missing.
+  const fullRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const reports = await api.rescan();
+      await refresh();
+      void api.startCoverJob();
+      showInfo(summarizeScan(reports));
+    } catch (err) {
+      showError(String(err));
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refresh, showError, showInfo]);
+
   // On startup: show what we have, tell the user if the hub couldn't be
   // created next to the exe, then scan the built-in Games folder.
   useEffect(() => {
     void (async () => {
       await refresh();
+      advance(2);
       try {
         if (!(await api.getSetupDone())) setShowSetup(true);
         const hub = await api.hubInfo();
@@ -68,11 +196,15 @@ export default function App() {
         }
         await api.rescan();
         await refresh();
+        advance(3);
+        void api.startCoverJob();
       } catch (err) {
         showError(String(err));
+      } finally {
+        advance(LOADING_STEPS);
       }
     })();
-  }, [refresh, showError]);
+  }, [refresh, showError, advance]);
 
   const openFolder = useCallback(
     async (kind: HubFolderKind) => {
@@ -121,15 +253,27 @@ export default function App() {
     <div className="app">
       <nav className="nav">
         <span className="brand">Xtra-Gme</span>
-        {(["library", "emulators", "settings"] as Tab[]).map((t) => (
+        {TABS.map((t) => (
           <button
-            key={t}
-            className={tab === t ? "active" : ""}
-            onClick={() => setTab(t)}
+            key={t.id}
+            className={tab === t.id ? "active" : ""}
+            onClick={() => setTab(t.id)}
           >
-            {t[0].toUpperCase() + t.slice(1)}
+            {t.label}
           </button>
         ))}
+        <span className="spacer" />
+        <button
+          className={`refresh ${refreshing ? "busy" : ""}`}
+          onClick={() => void fullRefresh()}
+          disabled={refreshing}
+          title="Rescan your game folders and reload the library"
+        >
+          <span className="spin" aria-hidden="true">
+            ↻
+          </span>
+          {refreshing ? "Refreshing…" : "Refresh"}
+        </button>
       </nav>
 
       {notice && (
@@ -140,6 +284,21 @@ export default function App() {
       )}
 
       <main className="main">
+        {tab === "home" && (
+          <HomeView
+            games={games}
+            emulators={emulators}
+            coverVersion={coverVersion}
+            refreshing={refreshing}
+            onPlay={play}
+            onOpen={setOpenGameId}
+            onRefresh={() => void fullRefresh()}
+            onOpenGames={() => void openFolder("games")}
+            onRunSetup={() => setShowSetup(true)}
+            onGoLibrary={() => setTab("library")}
+            onGoCustomize={() => setTab("customize")}
+          />
+        )}
         {tab === "library" && (
           <LibraryView
             games={games}
@@ -147,6 +306,9 @@ export default function App() {
             onPlay={play}
             onGoSettings={() => setTab("settings")}
             onOpenGames={() => void openFolder("games")}
+            coverVersion={coverVersion}
+            coversAuto={coversAuto}
+            onAnswerCovers={(on) => void answerCovers(on)}
           />
         )}
         {tab === "emulators" && (
@@ -170,7 +332,28 @@ export default function App() {
             onInfo={showInfo}
           />
         )}
+        {tab === "customize" && (
+          <CustomizeView
+            prefs={prefs}
+            onChange={updatePrefs}
+            onPreviewLoading={previewLoading}
+          >
+            <CoversSection
+              games={games}
+              info={coverInfo}
+              coversAuto={coversAuto}
+              job={coverJob}
+              coverVersion={coverVersion}
+              onSetAuto={(on) => void answerCovers(on)}
+              onChanged={bumpCovers}
+              onError={showError}
+              onInfo={showInfo}
+            />
+          </CustomizeView>
+        )}
       </main>
+
+      {loading.show && <LoadingScreen step={loading.step} onFinished={finishLoading} />}
 
       {showSetup && (
         <SetupDialog
@@ -192,6 +375,7 @@ export default function App() {
           onPlay={play}
           onChanged={refresh}
           onError={showError}
+          coverVersion={coverVersion}
         />
       )}
     </div>

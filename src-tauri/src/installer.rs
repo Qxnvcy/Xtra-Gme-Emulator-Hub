@@ -81,7 +81,9 @@ fn resolve_location(current: &str, location: &str) -> AppResult<String> {
 }
 
 /// GET `url`, following up to 5 redirects, refusing anything that isn't https.
-fn open_https(url: &str) -> AppResult<ureq::Response> {
+/// An HTTP error status comes back as `Ok(Err(status))` so callers can treat a
+/// 404 differently from a network failure.
+fn open_https_status(url: &str) -> AppResult<Result<ureq::Response, u16>> {
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
         .timeout_connect(Duration::from_secs(20))
@@ -97,11 +99,7 @@ fn open_https(url: &str) -> AppResult<ureq::Response> {
         }
         let resp = match agent.get(&current).call() {
             Ok(r) => r,
-            Err(ureq::Error::Status(code, _)) => {
-                return Err(AppError::msg(format!(
-                    "the download server answered with HTTP {code}. The link in the manifest may be out of date"
-                )))
-            }
+            Err(ureq::Error::Status(code, _)) => return Ok(Err(code)),
             Err(e) => return Err(AppError::msg(format!("download failed: {e}"))),
         };
         if (300..400).contains(&resp.status()) {
@@ -112,9 +110,40 @@ fn open_https(url: &str) -> AppResult<ureq::Response> {
             current = resolve_location(&current, &loc)?;
             continue;
         }
-        return Ok(resp);
+        return Ok(Ok(resp));
     }
     Err(AppError::msg("download blocked: too many redirects"))
+}
+
+fn open_https(url: &str) -> AppResult<ureq::Response> {
+    match open_https_status(url)? {
+        Ok(r) => Ok(r),
+        Err(code) => Err(AppError::msg(format!(
+            "the download server answered with HTTP {code}. The link in the manifest may be out of date"
+        ))),
+    }
+}
+
+/// Download a small file into memory (https only, same redirect rules as the
+/// installer). `Ok(None)` means the server said 404. Anything bigger than
+/// `max_bytes` is refused.
+pub fn fetch_small(url: &str, max_bytes: u64) -> AppResult<Option<Vec<u8>>> {
+    let resp = match open_https_status(url)? {
+        Ok(r) => r,
+        Err(404) => return Ok(None),
+        Err(code) => {
+            return Err(AppError::msg(format!("the server answered with HTTP {code}")))
+        }
+    };
+    let mut body = Vec::new();
+    resp.into_reader()
+        .take(max_bytes + 1)
+        .read_to_end(&mut body)
+        .map_err(|e| AppError::msg(format!("the download was interrupted: {e}")))?;
+    if body.len() as u64 > max_bytes {
+        return Err(AppError::msg("the file is larger than allowed, so it was refused"));
+    }
+    Ok(Some(body))
 }
 
 /// Stream `url` into `dest`, hashing as it goes. If `expected` is given the

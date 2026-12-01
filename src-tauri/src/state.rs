@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard};
 
 use crate::db::Db;
@@ -14,6 +15,8 @@ pub struct AppState {
     pub fell_back: bool,
     /// Emulator ids with an install/update running right now.
     pub installing: Mutex<HashSet<String>>,
+    /// A cover-art lookup job is running.
+    pub cover_job: AtomicBool,
 }
 
 impl AppState {
@@ -24,6 +27,7 @@ impl AppState {
             registry: Mutex::new(registry),
             fell_back,
             installing: Mutex::new(HashSet::new()),
+            cover_job: AtomicBool::new(false),
         }
     }
 

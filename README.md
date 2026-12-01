@@ -65,4 +65,12 @@ Output: `release\Xtra-Gme-<version>-win64.zip`, plus a local run copy in `releas
 ## License
 
 [MIT](LICENSE). Xtra-Gme does not bundle any emulator. Each one is downloaded from
-its own official release and stays under its own license.
+its own official release and stays under its own license. The app does bundle six
+open-licensed fonts for its themes; see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+## Customization
+
+Open the **Customization** tab to pick a look (Simple, Arcade neon, Classic console,
+Handheld LCD, PS1 / Dreamcast), a font for titles and buttons, and extras: color-coded
+consoles, scanlines and glow, and a loading screen. Choices are saved in the hub's
+`Data` folder.

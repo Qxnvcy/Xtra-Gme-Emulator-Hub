@@ -43,6 +43,16 @@ impl Paths {
         self.data().join("logs")
     }
 
+    /// Cover thumbnails (resized copies; originals are never kept).
+    pub fn covers(&self) -> PathBuf {
+        self.data().join("covers")
+    }
+
+    /// Cached game-database files used to identify games for cover art.
+    pub fn cover_dats(&self) -> PathBuf {
+        self.covers().join("dats")
+    }
+
     /// Temporary download files (deleted after each install attempt).
     pub fn downloads(&self) -> PathBuf {
         self.data().join("downloads")
