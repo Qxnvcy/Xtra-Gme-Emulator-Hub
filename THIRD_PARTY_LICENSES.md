@@ -1,6 +1,6 @@
 # Third-party licenses
 
-Xtra-Gme Emulator itself is under the MIT license (see `LICENSE`). It bundles the
+Xtra-Gme-Emulator-Hub itself is under the MIT license (see `LICENSE`). It bundles the
 following fonts, packaged from the `@fontsource` project. Each is licensed under
 the SIL Open Font License, Version 1.1, reproduced in full below.
 

@@ -88,7 +88,7 @@ fn open_https_status(url: &str) -> AppResult<Result<ureq::Response, u16>> {
         .redirects(0)
         .timeout_connect(Duration::from_secs(20))
         .timeout_read(Duration::from_secs(60))
-        .user_agent("Xtra-Gme-Emulator")
+        .user_agent("Xtra-Gme-Emulator-Hub")
         .build();
     let mut current = url.to_string();
     for _ in 0..=MAX_REDIRECTS {

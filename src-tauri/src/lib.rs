@@ -25,7 +25,7 @@ pub fn run() {
                 .parent()
                 .map(|p| p.to_path_buf())
                 .ok_or("could not find the folder the app is running from")?;
-            let fallback = app.path().data_dir()?.join("Xtra-Gme");
+            let fallback = app.path().data_dir()?.join("Xtra-Gme-Emulator-Hub");
             let (root, fell_back) = paths::resolve_root(&exe_dir, fallback);
             let paths = paths::Paths::new(root);
             paths.ensure()?;
@@ -69,5 +69,5 @@ pub fn run() {
             commands::read_game_log,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Xtra-Gme Emulator");
+        .expect("error while running Xtra-Gme-Emulator-Hub");
 }

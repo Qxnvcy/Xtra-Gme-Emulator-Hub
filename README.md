@@ -1,19 +1,22 @@
-# Xtra-Gme Emulator
+# Xtra-Gme-Emulator-Hub
 
-One front door for emulation. Xtra-Gme is a Windows desktop app that keeps all your
-games in one library and opens each one in the right emulator. Popular emulators are
-set up for you; any other emulator can be added with a small manifest file.
+One front door for emulation. Xtra-Gme-Emulator-Hub is a Windows desktop app that
+keeps all your games in one library and opens each one in the right emulator.
+Popular emulators install with one click; any other emulator can be added with a
+small manifest file.
 
-> **Status: early development (Stage 1).** The library, launcher, and emulator
-> manifests work. Automatic emulator downloads and the full list of bundled
-> emulators are coming in later stages.
+> **Status: early development (pre-release).** The library, launcher, one-click
+> installs for 12 bundled emulators, cover art, and themes work. Cover art for
+> disc-based consoles (PS1, PS2, GameCube, Wii, PSP) is not automatic yet.
 
 ## What it does
 
-- Scans your ROM folders and builds a game library
+- Scans your ROM folders and builds a game library, with cover art
+- Installs emulators for the consoles you pick (downloads are checked against pinned hashes)
 - Launches each game in the emulator you choose (per game, per system, or automatic)
 - Tracks play time and keeps a log of each launch
 - Lets you add any emulator by importing a manifest (you confirm exactly what it will run)
+- Themes, fonts and a loading screen you can change in the Customization tab
 
 ## What it does NOT do
 
@@ -25,13 +28,13 @@ before they run; the app tells you which file is missing and where it goes.
 ## Install (portable)
 
 1. Download the zip from the Releases page and extract it anywhere (for example Downloads).
-2. Run `Xtra-Gme Emulator.exe`.
+2. Run `Xtra-Gme-Emulator-Hub.exe`.
 
 Everything stays in that one folder:
 
 ```text
-Xtra-Gme\
-  Xtra-Gme Emulator.exe
+Xtra-Gme-Emulator-Hub\
+  Xtra-Gme-Emulator-Hub.exe
   Emulators\   each emulator gets its own subfolder (Emulators\mgba\, ...)
   Games\       put your own game files here; scanned every time the app starts
   Data\        the app's own files (library, logs, imported manifests)
@@ -40,7 +43,7 @@ Xtra-Gme\
 Requires the WebView2 runtime (included with Windows 11). You can move the whole
 folder; your library and play time come with it.
 
-## Adding an emulator manually (Stage 1)
+## Adding an emulator manually
 
 1. Open the **Emulators** tab and click **Open Emulators folder**.
 2. Copy the emulator's files into its subfolder (shown in the app) so the
@@ -60,11 +63,12 @@ npm run tauri dev           # run in development
 .\scripts\package.ps1       # build and make the portable zip
 ```
 
-Output: `release\Xtra-Gme-<version>-win64.zip`, plus a local run copy in `release\Xtra-Gme\`.
+Output: `release\Xtra-Gme-Emulator-Hub-<version>-win64.zip`, plus a local run copy in
+`release\Xtra-Gme-Emulator-Hub\`.
 
 ## License
 
-[MIT](LICENSE). Xtra-Gme does not bundle any emulator. Each one is downloaded from
+[MIT](LICENSE). Xtra-Gme-Emulator-Hub does not bundle any emulator. Each one is downloaded from
 its own official release and stays under its own license. The app does bundle six
 open-licensed fonts for its themes; see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 

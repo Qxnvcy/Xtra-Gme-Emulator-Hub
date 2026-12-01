@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Xtra-Gme Emulator",
+  "productName": "Xtra-Gme-Emulator-Hub",
   "version": "0.1.0",
   "identifier": "com.xtragme.emulator",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Xtra-Gme Emulator",
+        "title": "Xtra-Gme-Emulator-Hub",
         "width": 1100,
         "height": 720,
         "minWidth": 800,

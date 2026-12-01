@@ -1,5 +1,5 @@
 [package]
-name = "xtra-gme-emulator"
+name = "xtra-gme-emulator-hub"
 version = "0.1.0"
 description = "One front door for emulation"
 edition = "2021"

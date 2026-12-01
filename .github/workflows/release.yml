@@ -40,4 +40,4 @@ jobs:
           # Versions below 1.0 (v0.x) and any tag with a "-" suffix are pre-releases.
           $flags = @('--draft')
           if ("${{ github.ref_name }}" -match '^v0\.|-') { $flags += '--prerelease' }
-          gh release create "${{ github.ref_name }}" "$zip" @flags --title "Xtra-Gme Emulator ${{ github.ref_name }}" --notes "Pre-release. Extract the zip anywhere (for example Downloads), then run Xtra-Gme Emulator.exe. Put emulators in the Emulators folder and your own games in the Games folder. Xtra-Gme does not include or download games, BIOS files or firmware."
+          gh release create "${{ github.ref_name }}" "$zip" @flags --title "Xtra-Gme-Emulator-Hub ${{ github.ref_name }}" --notes "Pre-release. Extract the zip anywhere (for example Downloads), then run Xtra-Gme-Emulator-Hub.exe. Put emulators in the Emulators folder and your own games in the Games folder. Xtra-Gme does not include or download games, BIOS files or firmware."
