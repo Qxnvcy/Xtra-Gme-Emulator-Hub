@@ -1,0 +1,15 @@
+{
+  "id": "mgba",
+  "name": "mGBA",
+  "version": "0.10.x",
+  "systems": ["gb", "gbc", "gba"],
+  "source": null,
+  "exe": "mGBA.exe",
+  "launch": ["{rom}"],
+  "extensions": {
+    "gb": ["gb"],
+    "gbc": ["gbc"],
+    "gba": ["gba"]
+  },
+  "requires": []
+}

@@ -1,0 +1,17 @@
+# dependencies and build output
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# local data and logs
+*.log
+*.sqlite3
+
+# planning docs are kept local unless the owner decides otherwise (spec §9)
+.internal/
+
+# editor / tool folders
+.claude/
+.vscode/
+.idea/
