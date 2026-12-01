@@ -13,6 +13,5 @@ src-tauri/gen/
 .internal/
 
 # editor / tool folders
-.claude/
 .vscode/
 .idea/
