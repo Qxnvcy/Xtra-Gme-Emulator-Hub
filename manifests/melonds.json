@@ -1,0 +1,18 @@
+{
+  "id": "melonds",
+  "name": "melonDS",
+  "version": "1.1",
+  "systems": ["nds"],
+  "source": {
+    "url": "https://github.com/melonDS-emu/melonDS/releases/download/1.1/melonDS-1.1-windows-x86_64.zip",
+    "archive": "zip",
+    "sha256": "9f3f8a244103be20b5b657af5b0ed1b2a66bb20a7181476a6d294c9a53d4f8c8",
+    "size": 19484283
+  },
+  "exe": "melonDS.exe",
+  "launch": ["{rom}"],
+  "extensions": {
+    "nds": ["nds", "dsi"]
+  },
+  "requires": []
+}

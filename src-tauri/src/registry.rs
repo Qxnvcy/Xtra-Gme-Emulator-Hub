@@ -9,12 +9,42 @@ use crate::paths::Paths;
 
 /// Manifests shipped inside the exe. Adding a bundled emulator = add a file in
 /// `manifests/` and a line here.
-const BUNDLED: &[(&str, &str)] = &[("mgba.json", include_str!("../../manifests/mgba.json"))];
+const BUNDLED: &[(&str, &str)] = &[
+    ("ares.json", include_str!("../../manifests/ares.json")),
+    ("azahar.json", include_str!("../../manifests/azahar.json")),
+    ("dolphin.json", include_str!("../../manifests/dolphin.json")),
+    ("duckstation.json", include_str!("../../manifests/duckstation.json")),
+    ("melonds.json", include_str!("../../manifests/melonds.json")),
+    ("mesen2.json", include_str!("../../manifests/mesen2.json")),
+    ("mgba.json", include_str!("../../manifests/mgba.json")),
+    ("pcsx2.json", include_str!("../../manifests/pcsx2.json")),
+    ("ppsspp.json", include_str!("../../manifests/ppsspp.json")),
+    ("rmg.json", include_str!("../../manifests/rmg.json")),
+    ("rpcs3.json", include_str!("../../manifests/rpcs3.json")),
+    ("xemu.json", include_str!("../../manifests/xemu.json")),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
     Bundled,
     User,
+}
+
+/// A required file that isn't there yet.
+#[derive(Debug, Clone)]
+pub struct MissingFile {
+    pub path: PathBuf,
+    pub note: Option<String>,
+}
+
+impl MissingFile {
+    /// "C:\...\bios\*.bin (Place your own BIOS dump here)"
+    pub fn describe(&self) -> String {
+        match &self.note {
+            Some(n) => format!("{} ({n})", self.path.display()),
+            None => self.path.display().to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -40,6 +70,26 @@ pub struct Registry {
     paths: Paths,
     entries: Vec<Entry>,
     pub load_errors: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A broken bundled manifest would otherwise fail silently at startup.
+    #[test]
+    fn every_bundled_manifest_is_valid_and_pinned() {
+        let mut ids = BTreeSet::new();
+        for (name, text) in BUNDLED {
+            let m = manifest::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(ids.insert(m.id.clone()), "{name}: duplicate id {}", m.id);
+            let src = m
+                .source
+                .as_ref()
+                .unwrap_or_else(|| panic!("{name}: bundled manifests need a source"));
+            assert!(src.sha256.is_some(), "{name}: bundled manifests must pin sha256");
+        }
+    }
 }
 
 fn read_manifest_file(p: &Path) -> AppResult<Manifest> {
@@ -104,6 +154,15 @@ impl Registry {
         entries.sort_by_key(|e| e.manifest.name.to_lowercase());
         self.entries = entries;
         self.load_errors = errors;
+        self.ensure_install_dirs();
+    }
+
+    /// Create `Emulators\<id>\` for every known emulator so the user can see
+    /// exactly where each one's files go.
+    fn ensure_install_dirs(&self) {
+        for e in &self.entries {
+            let _ = std::fs::create_dir_all(self.install_dir(&e.manifest));
+        }
     }
 
     pub fn entries(&self) -> &[Entry] {
@@ -134,14 +193,33 @@ impl Registry {
         self.exe_path(m).is_file()
     }
 
-    /// Full paths of required files (BIOS, keys, firmware) that are not present.
-    pub fn missing_requirements(&self, m: &Manifest) -> Vec<PathBuf> {
+    /// Required files (BIOS, keys, firmware) that are not present. A `*`
+    /// pattern is satisfied by any one matching file in the folder.
+    pub fn missing_requirements(&self, m: &Manifest) -> Vec<MissingFile> {
         let dir = self.install_dir(m);
-        m.requires
-            .iter()
-            .map(|r| dir.join(&r.folder).join(&r.file))
-            .filter(|p| !p.is_file())
-            .collect()
+        let mut missing = Vec::new();
+        for r in &m.requires {
+            let folder = dir.join(&r.folder);
+            let present = if r.file.contains('*') {
+                std::fs::read_dir(&folder).map_or(false, |rd| {
+                    rd.flatten().any(|e| {
+                        e.file_type().map_or(false, |t| t.is_file())
+                            && e.file_name()
+                                .to_str()
+                                .map_or(false, |n| manifest::glob_match(&r.file, n))
+                    })
+                })
+            } else {
+                folder.join(&r.file).is_file()
+            };
+            if !present {
+                missing.push(MissingFile {
+                    path: folder.join(&r.file),
+                    note: r.note.clone(),
+                });
+            }
+        }
+        missing
     }
 
     /// file extension -> set of system ids that claim it. One system = the file

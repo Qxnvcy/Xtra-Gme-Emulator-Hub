@@ -2,6 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   EmulatorInfo,
   Game,
+  HubFolderKind,
+  HubInfo,
+  InstallResult,
   ManifestPreview,
   RomFolder,
   ScanReport,
@@ -9,8 +12,16 @@ import type {
 
 // One typed wrapper per Tauri command. Errors arrive as plain strings.
 export const api = {
+  getSetupDone: () => invoke<boolean>("get_setup_done"),
+  setSetupDone: (done: boolean) => invoke<void>("set_setup_done", { done }),
+  hubInfo: () => invoke<HubInfo>("hub_info"),
+  openFolder: (kind: HubFolderKind) => invoke<void>("open_folder", { kind }),
   listGames: () => invoke<Game[]>("list_games"),
   listEmulators: () => invoke<EmulatorInfo[]>("list_emulators"),
+  installEmulator: (id: string, allowUnverified: boolean) =>
+    invoke<InstallResult>("install_emulator", { id, allowUnverified }),
+  uninstallEmulator: (id: string) =>
+    invoke<void>("uninstall_emulator", { id }),
   previewManifest: (path: string) =>
     invoke<ManifestPreview>("preview_manifest", { path }),
   importManifest: (json: string) =>

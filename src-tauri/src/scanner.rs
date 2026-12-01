@@ -3,11 +3,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use walkdir::WalkDir;
 
 use crate::db::NewGame;
+use crate::detect;
 
 pub struct Discovery {
     pub games: Vec<NewGame>,
-    /// Files whose extension belongs to more than one system. Stage 2 adds
-    /// header-based detection; until then they are skipped, not guessed.
+    /// Files whose extension belongs to more than one system and whose header
+    /// didn't identify exactly one (see `detect`). Skipped, never guessed.
     pub skipped_ambiguous: usize,
     pub errors: usize,
 }
@@ -36,10 +37,18 @@ pub fn discover(ext_map: &BTreeMap<String, BTreeSet<String>>, folder: &str) -> D
         let Some(systems) = ext_map.get(&ext) else {
             continue;
         };
-        if systems.len() != 1 {
-            d.skipped_ambiguous += 1;
-            continue;
-        }
+        // Several systems claim this extension: look inside the file.
+        let detected = if systems.len() > 1 {
+            match detect::classify_disc(path, systems) {
+                Some(s) => Some(s),
+                None => {
+                    d.skipped_ambiguous += 1;
+                    continue;
+                }
+            }
+        } else {
+            None
+        };
         // Paths that are not valid UTF-8 cannot be stored or passed back
         // reliably; count them rather than mangle them.
         let Some(path_str) = path.to_str() else {
@@ -53,7 +62,8 @@ pub fn discover(ext_map: &BTreeMap<String, BTreeSet<String>>, folder: &str) -> D
             .to_string();
         d.games.push(NewGame {
             path: path_str.to_string(),
-            system: systems.iter().next().cloned().unwrap_or_default(),
+            system: detected
+                .unwrap_or_else(|| systems.iter().next().cloned().unwrap_or_default()),
             title,
         });
     }

@@ -1,14 +1,16 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use std::time::{Duration, Instant};
+
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 
 use crate::db::{Game, RomFolder};
 use crate::error::AppError;
 use crate::registry::{Entry, ManifestPreview, Origin, Registry};
 use crate::state::AppState;
-use crate::{launcher, scanner, systems};
+use crate::{installer, launcher, scanner, systems};
 
 type CmdResult<T> = Result<T, AppError>;
 
@@ -27,10 +29,40 @@ pub struct EmulatorInfo {
     pub exe: String,
     pub builtin: bool,
     pub source_url: Option<String>,
+    /// Expected download size in bytes, if the manifest says.
+    pub download_size: Option<u64>,
+    /// Plain-text heads-up from the manifest (e.g. "needs your own BIOS").
+    pub notes: Option<String>,
+    /// The manifest has a download address, so the app can install it.
+    pub has_source: bool,
     /// A download source is declared but has no pinned SHA-256.
     pub unverified_source: bool,
+    /// Version the installer recorded (None if copied in by hand or not installed).
+    pub installed_version: Option<String>,
+    /// Installed by the installer, and the manifest now lists a different version.
+    pub update_available: bool,
+    /// Installed, but files were copied in by hand (no installer marker).
+    pub manual: bool,
     /// Full paths of required files (BIOS, keys…) that are not present.
     pub missing_requirements: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallResult {
+    pub emulator: EmulatorInfo,
+    /// SHA-256 of what was downloaded (shown so unverified sources can be pinned).
+    pub sha256: String,
+    pub verified: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstallProgress {
+    id: String,
+    stage: String,
+    done: u64,
+    total: u64,
 }
 
 #[derive(Serialize)]
@@ -53,13 +85,26 @@ pub struct ScanReport {
 
 fn info(reg: &Registry, e: &Entry) -> EmulatorInfo {
     let m = &e.manifest;
+    let installed = reg.is_installed(m);
+    let marker = if installed {
+        installer::read_marker(&reg.install_dir(m))
+    } else {
+        None
+    };
     EmulatorInfo {
+        download_size: m.source.as_ref().and_then(|s| s.size),
+        notes: m.notes.clone(),
+        has_source: m.source.is_some(),
+        installed_version: marker.as_ref().map(|k| k.version.clone()),
+        update_available: m.source.is_some()
+            && marker.as_ref().map_or(false, |k| k.version != m.version),
+        manual: installed && marker.is_none(),
         id: m.id.clone(),
         name: m.name.clone(),
         version: m.version.clone(),
         systems: m.systems.clone(),
         system_names: m.systems.iter().map(|s| systems::display_name(s)).collect(),
-        installed: reg.is_installed(m),
+        installed,
         install_dir: reg.install_dir(m).to_string_lossy().into_owned(),
         exe: m.exe.clone(),
         builtin: e.origin == Origin::Bundled,
@@ -68,7 +113,7 @@ fn info(reg: &Registry, e: &Entry) -> EmulatorInfo {
         missing_requirements: reg
             .missing_requirements(m)
             .iter()
-            .map(|p| p.to_string_lossy().into_owned())
+            .map(|f| f.describe())
             .collect(),
     }
 }
@@ -89,12 +134,145 @@ fn check_supports(state: &AppState, emulator_id: &str, system: &str) -> CmdResul
     Ok(())
 }
 
+// ------------------------------------------------------------------ hub ---
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubInfo {
+    pub root: String,
+    pub emulators_dir: String,
+    pub games_dir: String,
+    /// The app's own folder wasn't writable; data is under %AppData% instead.
+    pub fell_back: bool,
+}
+
+#[tauri::command]
+pub fn hub_info(state: State<'_, AppState>) -> HubInfo {
+    HubInfo {
+        root: state.paths.root().to_string_lossy().into_owned(),
+        emulators_dir: state.paths.emulators().to_string_lossy().into_owned(),
+        games_dir: state.paths.games().to_string_lossy().into_owned(),
+        fell_back: state.fell_back,
+    }
+}
+
+/// Open one of the hub's folders in Explorer. The UI can only name a fixed
+/// kind, never a path, so this cannot be used to open arbitrary locations.
+#[tauri::command]
+pub fn open_folder(state: State<'_, AppState>, kind: String) -> CmdResult<()> {
+    let dir = match kind.as_str() {
+        "emulators" => state.paths.emulators(),
+        "games" => state.paths.games(),
+        _ => return Err(AppError::msg("unknown folder")),
+    };
+    std::fs::create_dir_all(&dir)?;
+    std::process::Command::new("explorer.exe")
+        .arg(&dir)
+        .spawn()
+        .map_err(|e| AppError::msg(format!("could not open the folder: {e}")))?;
+    Ok(())
+}
+
+const SETUP_FLAG: &str = "first_launch_setup_done";
+
+/// Has the first-launch setup box been completed or skipped?
+#[tauri::command]
+pub fn get_setup_done(state: State<'_, AppState>) -> CmdResult<bool> {
+    state.db()?.flag(SETUP_FLAG)
+}
+
+#[tauri::command]
+pub fn set_setup_done(state: State<'_, AppState>, done: bool) -> CmdResult<()> {
+    state.db()?.set_flag(SETUP_FLAG, done)
+}
+
 // ------------------------------------------------------------ emulators ---
 
 #[tauri::command]
 pub fn list_emulators(state: State<'_, AppState>) -> CmdResult<Vec<EmulatorInfo>> {
     let reg = state.registry()?;
     Ok(reg.entries().iter().map(|e| info(&reg, e)).collect())
+}
+
+/// Download and install (or update) an emulator from its manifest. Runs on a
+/// worker thread and reports progress through `install-progress` events.
+#[tauri::command]
+pub async fn install_emulator(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    allow_unverified: bool,
+) -> CmdResult<InstallResult> {
+    let manifest = {
+        let reg = state.registry()?;
+        reg.get(&id)
+            .ok_or_else(|| AppError::msg(format!("unknown emulator '{id}'")))?
+            .manifest
+            .clone()
+    };
+    let paths = state.paths.clone();
+
+    {
+        let mut busy = state
+            .installing
+            .lock()
+            .map_err(|_| AppError::msg("internal error: install lock poisoned"))?;
+        if !busy.insert(id.clone()) {
+            return Err(AppError::msg("that emulator is already being installed"));
+        }
+    }
+
+    let id_for_events = id.clone();
+    let joined = tauri::async_runtime::spawn_blocking(move || {
+        let mut last: Option<Instant> = None;
+        let mut progress = |stage: &'static str, done: u64, total: u64| {
+            let finished = total > 0 && done >= total;
+            let due = last.map_or(true, |t| t.elapsed() >= Duration::from_millis(100));
+            if stage == "downloading" && !finished && !due {
+                return;
+            }
+            last = Some(Instant::now());
+            let _ = app.emit(
+                "install-progress",
+                InstallProgress {
+                    id: id_for_events.clone(),
+                    stage: stage.to_string(),
+                    done,
+                    total,
+                },
+            );
+        };
+        installer::install(&paths, &manifest, allow_unverified, &mut progress)
+    })
+    .await;
+
+    if let Ok(mut busy) = state.installing.lock() {
+        busy.remove(&id);
+    }
+    let outcome = joined.map_err(|e| AppError::msg(format!("install task failed: {e}")))??;
+
+    let reg = state.registry()?;
+    let entry = reg
+        .get(&id)
+        .ok_or_else(|| AppError::msg("emulator disappeared after installing"))?;
+    Ok(InstallResult {
+        emulator: info(&reg, entry),
+        sha256: outcome.sha256,
+        verified: outcome.verified,
+    })
+}
+
+/// Delete an emulator's folder. The UI confirms first; saves and settings that
+/// live inside the folder are deleted with it.
+#[tauri::command]
+pub fn uninstall_emulator(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    {
+        let reg = state.registry()?;
+        if reg.get(&id).is_none() {
+            return Err(AppError::msg(format!("unknown emulator '{id}'")));
+        }
+    }
+    installer::uninstall(&state.paths, &id)
 }
 
 /// Parse and validate a manifest file WITHOUT installing it. The UI shows the

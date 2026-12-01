@@ -15,6 +15,10 @@ pub struct Source {
     pub archive: String,
     #[serde(default)]
     pub sha256: Option<String>,
+    /// Expected download size in bytes. Shown in the setup box, and a download
+    /// that grows past it is stopped early.
+    #[serde(default)]
+    pub size: Option<u64>,
 }
 
 /// A file the emulator needs (BIOS, firmware, keys). We never ship these;
@@ -22,7 +26,8 @@ pub struct Source {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Requirement {
-    /// Bare file name, e.g. "scph5501.bin".
+    /// Bare file name, e.g. "scph5501.bin", or a pattern with `*` such as
+    /// "*.bin" when any file of that kind will do.
     pub file: String,
     /// Folder relative to the emulator's install folder ("" = the install folder itself).
     pub folder: String,
@@ -48,6 +53,13 @@ pub struct Manifest {
     pub extensions: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub requires: Vec<Requirement>,
+    /// Empty files created in the install folder after installing, e.g.
+    /// "portable.txt" to switch an emulator into portable mode.
+    #[serde(default)]
+    pub create_files: Vec<String>,
+    /// Plain-text heads-up shown during setup, e.g. "Needs your own BIOS".
+    #[serde(default)]
+    pub notes: Option<String>,
 }
 
 fn bad<T>(m: impl Into<String>) -> AppResult<T> {
@@ -72,6 +84,37 @@ pub fn is_safe_relative(p: &str) -> bool {
         return false;
     }
     path.components().all(|c| matches!(c, Component::Normal(_)))
+}
+
+/// Case-insensitive match of `name` against `pattern`, where `*` matches any
+/// run of characters (including none). Used for `requires.file` such as
+/// `*.bin`, so any BIOS dump in a folder satisfies a requirement.
+pub fn glob_match(pattern: &str, name: &str) -> bool {
+    let p: Vec<char> = pattern.to_lowercase().chars().collect();
+    let n: Vec<char> = name.to_lowercase().chars().collect();
+    let (mut pi, mut ni) = (0usize, 0usize);
+    let mut star: Option<usize> = None;
+    let mut mark = 0usize;
+    while ni < n.len() {
+        if pi < p.len() && p[pi] == '*' {
+            star = Some(pi);
+            mark = ni;
+            pi += 1;
+        } else if pi < p.len() && p[pi] == n[ni] {
+            pi += 1;
+            ni += 1;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            mark += 1;
+            ni = mark;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
 }
 
 /// Every `{` or `}` in a launch argument must belong to a known placeholder.
@@ -168,19 +211,42 @@ impl Manifest {
                     return bad("source.sha256 must be 64 hex characters");
                 }
             }
+            if let Some(s) = src.size {
+                if s == 0 || s > 4 * 1024 * 1024 * 1024 {
+                    return bad("source.size must be between 1 byte and 4 GB");
+                }
+            }
         }
         for r in &self.requires {
             let name_ok = !r.file.is_empty()
                 && r.file != "."
                 && r.file != ".."
-                && !r.file.contains(['/', '\\', ':', '\0']);
+                && !r.file.contains(['/', '\\', ':', '\0', '?']);
             if !name_ok {
-                return bad(format!("requires.file '{}' must be a bare file name", r.file));
+                return bad(format!(
+                    "requires.file '{}' must be a bare file name (a * wildcard is allowed)",
+                    r.file
+                ));
             }
             if !r.folder.is_empty() && !is_safe_relative(&r.folder) {
                 return bad(format!(
                     "requires.folder '{}' must be a relative path inside the install folder",
                     r.folder
+                ));
+            }
+        }
+        if let Some(n) = &self.notes {
+            if n.len() > 400 || n.chars().any(|c| c.is_control()) {
+                return bad("notes must be plain text of at most 400 characters");
+            }
+        }
+        if self.create_files.len() > 16 {
+            return bad("create_files can list at most 16 files");
+        }
+        for f in &self.create_files {
+            if !is_safe_relative(f) {
+                return bad(format!(
+                    "create_files entry '{f}' must be a relative path inside the install folder"
                 ));
             }
         }

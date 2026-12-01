@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 
 const SCHEMA_V1: &str = "
 CREATE TABLE rom_folders (
@@ -30,6 +30,17 @@ CREATE TABLE system_defaults (
 );
 ";
 
+const SCHEMA_V2: &str = "
+ALTER TABLE rom_folders ADD COLUMN builtin INTEGER NOT NULL DEFAULT 0;
+";
+
+const SCHEMA_V3: &str = "
+CREATE TABLE app_flags (
+    name  TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+";
+
 pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -41,6 +52,8 @@ pub fn now() -> i64 {
 pub struct RomFolder {
     pub id: i64,
     pub path: String,
+    /// The hub's own Games folder: always present, cannot be removed.
+    pub builtin: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -99,7 +112,96 @@ impl Db {
                 "BEGIN; {SCHEMA_V1} PRAGMA user_version = 1; COMMIT;"
             ))?;
         }
+        if version < 2 {
+            conn.execute_batch(&format!(
+                "BEGIN; {SCHEMA_V2} PRAGMA user_version = 2; COMMIT;"
+            ))?;
+        }
+        if version < 3 {
+            conn.execute_batch(&format!(
+                "BEGIN; {SCHEMA_V3} PRAGMA user_version = 3; COMMIT;"
+            ))?;
+        }
         Ok(Db { conn })
+    }
+
+    /// Simple on/off switches the app remembers (e.g. "first-launch setup done").
+    pub fn flag(&self, name: &str) -> AppResult<bool> {
+        let v: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM app_flags WHERE name = ?1",
+                params![name],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(v.as_deref() == Some("1"))
+    }
+
+    pub fn set_flag(&self, name: &str, on: bool) -> AppResult<()> {
+        self.conn.execute(
+            "INSERT INTO app_flags(name, value) VALUES (?1, ?2)
+             ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+            params![name, if on { "1" } else { "0" }],
+        )?;
+        Ok(())
+    }
+
+    /// Make sure the hub's `Games` folder is registered as the built-in ROM
+    /// folder. If the hub was moved, the stored folder path and every game
+    /// path under it are rewritten so play time and overrides survive.
+    pub fn ensure_hub_games_folder(&mut self, games: &str) -> AppResult<()> {
+        let tx = self.conn.transaction()?;
+        let current: Option<(i64, String)> = tx
+            .query_row(
+                "SELECT id, path FROM rom_folders WHERE builtin = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let same: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM rom_folders WHERE path = ?1",
+                params![games],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match (current, same) {
+            (Some((id, _)), Some(sid)) if id == sid => {}
+            (Some((old_id, old_path)), None) => {
+                tx.execute(
+                    "UPDATE rom_folders SET path = ?2 WHERE id = ?1",
+                    params![old_id, games],
+                )?;
+                tx.execute(
+                    "UPDATE OR IGNORE games
+                     SET path = ?2 || substr(path, length(?1) + 1)
+                     WHERE folder_id = ?3 AND substr(path, 1, length(?1)) = ?1",
+                    params![old_path, games, old_id],
+                )?;
+            }
+            (Some((old_id, _)), Some(sid)) => {
+                tx.execute(
+                    "UPDATE rom_folders SET builtin = 1 WHERE id = ?1",
+                    params![sid],
+                )?;
+                tx.execute("DELETE FROM rom_folders WHERE id = ?1", params![old_id])?;
+            }
+            (None, Some(sid)) => {
+                tx.execute(
+                    "UPDATE rom_folders SET builtin = 1 WHERE id = ?1",
+                    params![sid],
+                )?;
+            }
+            (None, None) => {
+                tx.execute(
+                    "INSERT INTO rom_folders(path, builtin) VALUES (?1, 1)",
+                    params![games],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     // ---- ROM folders -----------------------------------------------------
@@ -114,21 +216,34 @@ impl Db {
             params![path],
             |r| r.get(0),
         )?;
-        Ok(RomFolder { id, path: path.to_string() })
+        Ok(RomFolder { id, path: path.to_string(), builtin: false })
     }
 
-    /// Cascades to the folder's games.
+    /// Cascades to the folder's games. The built-in Games folder is refused.
     pub fn remove_folder(&self, id: i64) -> AppResult<()> {
-        self.conn
-            .execute("DELETE FROM rom_folders WHERE id = ?1", params![id])?;
+        let n = self.conn.execute(
+            "DELETE FROM rom_folders WHERE id = ?1 AND builtin = 0",
+            params![id],
+        )?;
+        if n == 0 {
+            return Err(AppError::msg(
+                "that folder is built in or no longer exists, so it can't be removed",
+            ));
+        }
         Ok(())
     }
 
     pub fn list_folders(&self) -> AppResult<Vec<RomFolder>> {
         let mut st = self
             .conn
-            .prepare("SELECT id, path FROM rom_folders ORDER BY path")?;
-        let rows = st.query_map([], |r| Ok(RomFolder { id: r.get(0)?, path: r.get(1)? }))?;
+            .prepare("SELECT id, path, builtin FROM rom_folders ORDER BY builtin DESC, path")?;
+        let rows = st.query_map([], |r| {
+            Ok(RomFolder {
+                id: r.get(0)?,
+                path: r.get(1)?,
+                builtin: r.get::<_, i64>(2)? != 0,
+            })
+        })?;
         let out = rows.collect::<Result<Vec<_>, _>>()?;
         Ok(out)
     }

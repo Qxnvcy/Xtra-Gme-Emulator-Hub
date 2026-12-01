@@ -1,0 +1,19 @@
+{
+  "id": "azahar",
+  "name": "Azahar",
+  "version": "2127.1",
+  "systems": ["3ds"],
+  "source": {
+    "url": "https://github.com/azahar-emu/azahar/releases/download/2127.1/azahar-windows-msvc-2127.1.zip",
+    "archive": "zip",
+    "sha256": "9f66b733526d965a2a7fbc66b399075ab26d1f74d4bdc0c0d5fe08557769bcf2",
+    "size": 53743755
+  },
+  "exe": "azahar.exe",
+  "launch": ["{rom}"],
+  "extensions": {
+    "3ds": ["3ds", "cci", "cxi"]
+  },
+  "requires": [],
+  "create_files": ["user/.portable"]
+}

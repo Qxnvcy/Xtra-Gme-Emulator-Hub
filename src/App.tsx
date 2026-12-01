@@ -5,6 +5,7 @@ import type {
   EmulatorInfo,
   Game,
   GameExited,
+  HubFolderKind,
   Notice,
   RomFolder,
 } from "./types";
@@ -12,6 +13,7 @@ import LibraryView from "./views/LibraryView";
 import GameDialog from "./views/GameDialog";
 import EmulatorsView from "./views/EmulatorsView";
 import SettingsView from "./views/SettingsView";
+import SetupDialog from "./views/SetupDialog";
 
 type Tab = "library" | "emulators" | "settings";
 
@@ -23,6 +25,7 @@ export default function App() {
   const [defaults, setDefaults] = useState<Record<string, string>>({});
   const [openGameId, setOpenGameId] = useState<number | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [showSetup, setShowSetup] = useState(false);
 
   const showError = useCallback(
     (text: string) => setNotice({ kind: "error", text }),
@@ -50,9 +53,37 @@ export default function App() {
     }
   }, [showError]);
 
+  // On startup: show what we have, tell the user if the hub couldn't be
+  // created next to the exe, then scan the built-in Games folder.
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void (async () => {
+      await refresh();
+      try {
+        if (!(await api.getSetupDone())) setShowSetup(true);
+        const hub = await api.hubInfo();
+        if (hub.fellBack) {
+          showError(
+            `Xtra-Gme couldn't write to its own folder, so it is using ${hub.root} instead. Move the app to a normal folder (like Downloads or Documents) to keep everything together.`,
+          );
+        }
+        await api.rescan();
+        await refresh();
+      } catch (err) {
+        showError(String(err));
+      }
+    })();
+  }, [refresh, showError]);
+
+  const openFolder = useCallback(
+    async (kind: HubFolderKind) => {
+      try {
+        await api.openFolder(kind);
+      } catch (err) {
+        showError(String(err));
+      }
+    },
+    [showError],
+  );
 
   // The backend emits this when an emulator process ends.
   useEffect(() => {
@@ -115,11 +146,13 @@ export default function App() {
             onOpen={setOpenGameId}
             onPlay={play}
             onGoSettings={() => setTab("settings")}
+            onOpenGames={() => void openFolder("games")}
           />
         )}
         {tab === "emulators" && (
           <EmulatorsView
             emulators={emulators}
+            onOpenFolder={openFolder}
             onChanged={refresh}
             onError={showError}
             onInfo={showInfo}
@@ -130,12 +163,26 @@ export default function App() {
             folders={folders}
             emulators={emulators}
             defaults={defaults}
+            onRunSetup={() => setShowSetup(true)}
+            onOpenFolder={openFolder}
             onChanged={refresh}
             onError={showError}
             onInfo={showInfo}
           />
         )}
       </main>
+
+      {showSetup && (
+        <SetupDialog
+          emulators={emulators}
+          onFinished={() => {
+            setShowSetup(false);
+            void refresh();
+          }}
+          onChanged={refresh}
+          onOpenGames={() => void openFolder("games")}
+        />
+      )}
 
       {openGame && (
         <GameDialog

@@ -22,6 +22,33 @@ console firmware, or encryption keys. You must supply your own legally obtained
 dumps. Some systems (for example PlayStation, Switch, Xbox) need BIOS or key files
 before they run; the app tells you which file is missing and where it goes.
 
+## Install (portable)
+
+1. Download the zip from the Releases page and extract it anywhere (for example Downloads).
+2. Run `Xtra-Gme Emulator.exe`.
+
+Everything stays in that one folder:
+
+```text
+Xtra-Gme\
+  Xtra-Gme Emulator.exe
+  Emulators\   each emulator gets its own subfolder (Emulators\mgba\, ...)
+  Games\       put your own game files here; scanned every time the app starts
+  Data\        the app's own files (library, logs, imported manifests)
+```
+
+Requires the WebView2 runtime (included with Windows 11). You can move the whole
+folder; your library and play time come with it.
+
+## Adding an emulator manually (Stage 1)
+
+1. Open the **Emulators** tab and click **Open Emulators folder**.
+2. Copy the emulator's files into its subfolder (shown in the app) so the
+   executable named in the manifest sits directly inside it.
+3. The emulator should now show **Installed**.
+
+To add a new emulator, import a manifest (see CONTRIBUTING.md for the format).
+
 ## Building from source
 
 Requirements: Node.js 20+, Rust (stable, MSVC), Visual Studio Build Tools with the
@@ -29,21 +56,13 @@ Requirements: Node.js 20+, Rust (stable, MSVC), Visual Studio Build Tools with t
 
 ```powershell
 npm install
-npm run tauri dev      # run in development
-npm run tauri build    # produce the Windows installer / exe
+npm run tauri dev           # run in development
+.\scripts\package.ps1       # build and make the portable zip
 ```
 
-Output: `src-tauri\target\release\xtra-gme-emulator.exe` and an installer under
-`src-tauri\target\release\bundle\nsis\`.
-
-## Adding an emulator manually (Stage 1)
-
-1. Copy the emulator's files into `%AppData%\Xtra-Gme\emulators\<id>\` so that the
-   executable named in the manifest sits directly inside that folder.
-2. Open **Emulators** in the app; it should show **Installed**.
-
-To add a new emulator, import a manifest (see CONTRIBUTING.md for the format).
+Output: `release\Xtra-Gme-<version>-win64.zip`, plus a local run copy in `release\Xtra-Gme\`.
 
 ## License
 
-Not yet chosen.
+[MIT](LICENSE). Xtra-Gme does not bundle any emulator. Each one is downloaded from
+its own official release and stays under its own license.

@@ -1,0 +1,20 @@
+{
+  "id": "mesen2",
+  "name": "Mesen 2",
+  "version": "2.1.1",
+  "systems": ["nes", "snes", "mastersystem"],
+  "source": {
+    "url": "https://github.com/SourMesen/Mesen2/releases/download/2.1.1/Mesen_2.1.1_Windows.zip",
+    "archive": "zip",
+    "sha256": "23ccc2bc060b663c68dad3a8c5d6da7d23a50f872d04f135bafa2b04ff7d5cbe",
+    "size": 34058170
+  },
+  "exe": "Mesen.exe",
+  "launch": ["{rom}"],
+  "extensions": {
+    "nes": ["nes", "unf", "unif"],
+    "snes": ["sfc", "smc", "swc", "fig"],
+    "mastersystem": ["sms"]
+  },
+  "requires": []
+}

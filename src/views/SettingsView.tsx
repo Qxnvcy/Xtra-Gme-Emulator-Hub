@@ -1,12 +1,19 @@
 import { useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
-import type { EmulatorInfo, RomFolder, ScanReport } from "../types";
+import type {
+  EmulatorInfo,
+  HubFolderKind,
+  RomFolder,
+  ScanReport,
+} from "../types";
 
 interface Props {
   folders: RomFolder[];
   emulators: EmulatorInfo[];
   defaults: Record<string, string>;
+  onRunSetup: () => void;
+  onOpenFolder: (kind: HubFolderKind) => void;
   onChanged: () => void;
   onError: (msg: string) => void;
   onInfo: (msg: string) => void;
@@ -31,6 +38,8 @@ export default function SettingsView({
   folders,
   emulators,
   defaults,
+  onRunSetup,
+  onOpenFolder,
   onChanged,
   onError,
   onInfo,
@@ -93,10 +102,31 @@ export default function SettingsView({
 
   return (
     <>
-      <h2 style={{ marginTop: 0 }}>ROM folders</h2>
+      <h2 style={{ marginTop: 0 }}>Setup</h2>
       <p className="muted">
-        Point Xtra-Gme at the folders where your own game files live. It never
-        downloads or includes games, BIOS files, or keys.
+        Pick your consoles and install the emulators for them in one go.
+      </p>
+      <div className="toolbar">
+        <button onClick={onRunSetup}>Run setup again…</button>
+      </div>
+
+      <h2>Hub folders</h2>
+      <p className="muted">
+        Everything lives next to the app: emulators in the Emulators folder and
+        your games in the Games folder.
+      </p>
+      <div className="toolbar">
+        <button onClick={() => onOpenFolder("emulators")}>
+          Open Emulators folder
+        </button>
+        <button onClick={() => onOpenFolder("games")}>Open Games folder</button>
+      </div>
+
+      <h2>ROM folders</h2>
+      <p className="muted">
+        The Games folder is always scanned. You can add more folders where your
+        own game files live. Xtra-Gme never downloads or includes games, BIOS
+        files, or keys.
       </p>
       <div className="toolbar">
         <button onClick={() => void addFolder()} disabled={busy}>
@@ -106,13 +136,17 @@ export default function SettingsView({
           {busy ? "Scanning…" : "Rescan all"}
         </button>
       </div>
-      {folders.length === 0 && <p className="muted">No folders added yet.</p>}
       {folders.map((f) => (
         <div key={f.id} className="row">
-          <code>{f.path}</code>
-          <button className="danger" onClick={() => void removeFolder(f.id)}>
-            Remove
-          </button>
+          <span>
+            <code>{f.path}</code>
+            {f.builtin && <span className="badge ok">Built-in</span>}
+          </span>
+          {!f.builtin && (
+            <button className="danger" onClick={() => void removeFolder(f.id)}>
+              Remove
+            </button>
+          )}
         </div>
       ))}
 

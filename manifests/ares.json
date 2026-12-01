@@ -1,0 +1,18 @@
+{
+  "id": "ares",
+  "name": "ares",
+  "version": "148",
+  "systems": ["genesis"],
+  "source": {
+    "url": "https://github.com/ares-emulator/ares/releases/download/v148/ares-windows-x64.zip",
+    "archive": "zip",
+    "sha256": "fa97958e1d359e3fe254353f87b6508f2762a959d7eb264c69965ad002037298",
+    "size": 64799819
+  },
+  "exe": "ares.exe",
+  "launch": ["{rom}"],
+  "extensions": {
+    "genesis": ["md", "gen", "smd"]
+  },
+  "requires": []
+}

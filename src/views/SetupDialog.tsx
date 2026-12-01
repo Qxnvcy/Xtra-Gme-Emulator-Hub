@@ -1,0 +1,361 @@
+import { useEffect, useMemo, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { api } from "../api";
+import { formatBytes } from "../format";
+import type { EmulatorInfo, InstallProgress } from "../types";
+
+const MAKER: Record<string, string> = {
+  nes: "Nintendo",
+  snes: "Nintendo",
+  gb: "Nintendo",
+  gbc: "Nintendo",
+  gba: "Nintendo",
+  n64: "Nintendo",
+  nds: "Nintendo",
+  "3ds": "Nintendo",
+  gamecube: "Nintendo",
+  wii: "Nintendo",
+  ps1: "Sony",
+  ps2: "Sony",
+  ps3: "Sony",
+  psp: "Sony",
+  genesis: "Sega",
+  mastersystem: "Sega",
+  xbox: "Microsoft",
+};
+const MAKER_ORDER = ["Nintendo", "Sony", "Sega", "Microsoft", "Other"];
+
+interface ConsoleEntry {
+  id: string;
+  name: string;
+  maker: string;
+  options: EmulatorInfo[];
+}
+
+type Step = "pick" | "review" | "install" | "done";
+type Status = { state: "waiting" | "working" | "ok" | "failed"; message?: string };
+
+interface Props {
+  emulators: EmulatorInfo[];
+  onFinished: () => void;
+  onChanged: () => void;
+  onOpenGames: () => void;
+}
+
+export default function SetupDialog({ emulators, onFinished, onChanged, onOpenGames }: Props) {
+  const [step, setStep] = useState<Step>("pick");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [choice, setChoice] = useState<Record<string, string>>({});
+  const [status, setStatus] = useState<Record<string, Status>>({});
+  const [progress, setProgress] = useState<Record<string, InstallProgress>>({});
+
+  useEffect(() => {
+    const unlisten = listen<InstallProgress>("install-progress", (ev) => {
+      setProgress((p) => ({ ...p, [ev.payload.id]: ev.payload }));
+    });
+    return () => {
+      void unlisten.then((f) => f());
+    };
+  }, []);
+
+  // Every console we can set up: some emulator already installed, or one we can
+  // download with a pinned hash. Unverified custom sources are left out here.
+  const consoles = useMemo<ConsoleEntry[]>(() => {
+    const usable = emulators.filter(
+      (e) => e.installed || (e.hasSource && !e.unverifiedSource),
+    );
+    const map = new Map<string, ConsoleEntry>();
+    for (const e of usable) {
+      e.systems.forEach((s, i) => {
+        const c = map.get(s) ?? {
+          id: s,
+          name: e.systemNames[i] ?? s,
+          maker: MAKER[s] ?? "Other",
+          options: [],
+        };
+        c.options.push(e);
+        map.set(s, c);
+      });
+    }
+    return [...map.values()];
+  }, [emulators]);
+
+  const emulatorFor = (c: ConsoleEntry): EmulatorInfo =>
+    c.options.find((o) => o.id === choice[c.id]) ?? c.options[0];
+
+  // One entry per emulator to set up, with the consoles it covers.
+  const plan = useMemo(() => {
+    const byId = new Map<string, { emu: EmulatorInfo; consoles: string[] }>();
+    for (const c of consoles) {
+      if (!selected.has(c.id)) continue;
+      const emu = c.options.find((o) => o.id === choice[c.id]) ?? c.options[0];
+      const cur = byId.get(emu.id) ?? { emu, consoles: [] };
+      cur.consoles.push(c.name);
+      byId.set(emu.id, cur);
+    }
+    return [...byId.values()];
+  }, [consoles, selected, choice]);
+
+  const toInstall = plan.filter((p) => !p.emu.installed);
+  const totalBytes = toInstall.reduce((n, p) => n + (p.emu.downloadSize ?? 0), 0);
+
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const runInstall = async (ids: string[]) => {
+    setStatus((s) => {
+      const next = { ...s };
+      ids.forEach((id) => (next[id] = { state: "waiting" }));
+      return next;
+    });
+    setStep("install");
+    for (const id of ids) {
+      setStatus((s) => ({ ...s, [id]: { state: "working" } }));
+      try {
+        await api.installEmulator(id, false);
+        setStatus((s) => ({ ...s, [id]: { state: "ok" } }));
+      } catch (err) {
+        setStatus((s) => ({ ...s, [id]: { state: "failed", message: String(err) } }));
+      }
+      setProgress((p) => {
+        const { [id]: _done, ...rest } = p;
+        return rest;
+      });
+    }
+    onChanged();
+    setStep("done");
+  };
+
+  const finish = async () => {
+    try {
+      await api.setSetupDone(true);
+    } finally {
+      onFinished();
+    }
+  };
+
+  const failed = plan.filter((p) => status[p.emu.id]?.state === "failed");
+
+  const progressLine = (id: string): string => {
+    const p = progress[id];
+    if (!p) return "Starting…";
+    if (p.stage === "downloading") {
+      return p.total > 0
+        ? `Downloading ${formatBytes(p.done)} of ${formatBytes(p.total)}`
+        : `Downloading ${formatBytes(p.done)}`;
+    }
+    return p.stage === "extracting" ? "Unpacking…" : "Finishing…";
+  };
+
+  return (
+    <div className="overlay">
+      <div className="dialog">
+        {step === "pick" && (
+          <>
+            <h2>Welcome to Xtra-Gme</h2>
+            <p className="muted">
+              Which consoles do you play? Tick them and Xtra-Gme will set up the
+              emulators for you. You can skip this and do it later from Settings.
+            </p>
+            {MAKER_ORDER.map((maker) => {
+              const list = consoles
+                .filter((c) => c.maker === maker)
+                .sort((a, b) => a.name.localeCompare(b.name));
+              if (list.length === 0) return null;
+              return (
+                <div key={maker}>
+                  <div className="grp">{maker.toUpperCase()}</div>
+                  <div className="cgrid">
+                    {list.map((c) => (
+                      <label
+                        key={c.id}
+                        className={`copt ${selected.has(c.id) ? "on" : ""}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selected.has(c.id)}
+                          onChange={() => toggle(c.id)}
+                        />
+                        <span>{c.name}</span>
+                        {c.options.length > 1 ? (
+                          <select
+                            className="mini"
+                            value={emulatorFor(c).id}
+                            onClick={(e) => e.preventDefault()}
+                            onChange={(e) =>
+                              setChoice((ch) => ({ ...ch, [c.id]: e.target.value }))
+                            }
+                          >
+                            {c.options.map((o) => (
+                              <option key={o.id} value={o.id}>
+                                {o.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="emu">{c.options[0].name}</span>
+                        )}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+            <div className="actions" style={{ justifyContent: "space-between" }}>
+              <span className="muted">
+                {plan.length === 0
+                  ? "Nothing selected yet"
+                  : `${plan.length} emulator${plan.length === 1 ? "" : "s"} selected` +
+                    (totalBytes > 0 ? ` · about ${formatBytes(totalBytes)} to download` : "")}
+              </span>
+              <span style={{ display: "flex", gap: 8 }}>
+                <button onClick={() => void finish()}>Skip for now</button>
+                <button
+                  className="primary"
+                  disabled={plan.length === 0}
+                  onClick={() => setStep("review")}
+                >
+                  Review
+                </button>
+              </span>
+            </div>
+          </>
+        )}
+
+        {step === "review" && (
+          <>
+            <h2>Ready to set up</h2>
+            <p className="muted">
+              Each download comes from the emulator's official release and is
+              checked against a pinned SHA-256 before anything is unpacked.
+            </p>
+            {plan.map((p) => (
+              <div key={p.emu.id} className="row">
+                <div>
+                  <strong>{p.emu.name}</strong>{" "}
+                  <span className="muted">{p.emu.version}</span>
+                  <div className="muted">For: {p.consoles.join(", ")}</div>
+                  {(p.emu.notes || p.emu.missingRequirements.length > 0) && (
+                    <div className="muted" style={{ color: "var(--warn)", marginTop: 4 }}>
+                      You'll also need:
+                      {p.emu.notes && <div>{p.emu.notes}</div>}
+                      {p.emu.missingRequirements.map((m) => (
+                        <div key={m}>{m}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <span className={`badge ${p.emu.installed ? "ok" : ""}`}>
+                  {p.emu.installed
+                    ? "Already installed"
+                    : p.emu.downloadSize
+                      ? formatBytes(p.emu.downloadSize)
+                      : "Download"}
+                </span>
+              </div>
+            ))}
+            <p className="muted">
+              Game files, BIOS files and firmware are never downloaded for you;
+              you supply your own.
+            </p>
+            <div className="actions" style={{ justifyContent: "space-between" }}>
+              <button onClick={() => setStep("pick")}>Back</button>
+              {toInstall.length > 0 ? (
+                <button
+                  className="primary"
+                  onClick={() => void runInstall(toInstall.map((p) => p.emu.id))}
+                >
+                  Install {toInstall.length} emulator{toInstall.length === 1 ? "" : "s"}
+                  {totalBytes > 0 ? ` (${formatBytes(totalBytes)})` : ""}
+                </button>
+              ) : (
+                <button className="primary" onClick={() => void finish()}>
+                  Finish
+                </button>
+              )}
+            </div>
+          </>
+        )}
+
+        {(step === "install" || step === "done") && (
+          <>
+            <h2>{step === "install" ? "Setting things up…" : "All done"}</h2>
+            {plan
+              .filter((p) => status[p.emu.id])
+              .map((p) => {
+                const st = status[p.emu.id];
+                return (
+                  <div key={p.emu.id} className="row">
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <strong>{p.emu.name}</strong>
+                      {st.state === "working" && (
+                        <div style={{ marginTop: 6 }}>
+                          <progress
+                            style={{ width: "100%" }}
+                            value={
+                              progress[p.emu.id]?.stage === "downloading"
+                                ? progress[p.emu.id].done
+                                : undefined
+                            }
+                            max={progress[p.emu.id]?.total || undefined}
+                          />
+                          <div className="muted">{progressLine(p.emu.id)}</div>
+                        </div>
+                      )}
+                      {st.state === "failed" && (
+                        <div className="muted" style={{ color: "var(--danger)" }}>
+                          {st.message}
+                        </div>
+                      )}
+                    </div>
+                    <span
+                      className={`badge ${
+                        st.state === "ok" ? "ok" : st.state === "failed" ? "bad" : ""
+                      }`}
+                    >
+                      {st.state === "ok"
+                        ? "Installed"
+                        : st.state === "failed"
+                          ? "Failed"
+                          : st.state === "working"
+                            ? "Installing"
+                            : "Waiting"}
+                    </span>
+                  </div>
+                );
+              })}
+            {step === "done" && (
+              <>
+                <p className="muted">
+                  Next, put your own game files in the Games folder. They'll show
+                  up in your Library after a scan (it also runs every time the app
+                  starts).
+                </p>
+                <div className="actions" style={{ justifyContent: "space-between" }}>
+                  <button onClick={onOpenGames}>Open Games folder</button>
+                  <span style={{ display: "flex", gap: 8 }}>
+                    {failed.length > 0 && (
+                      <button
+                        onClick={() => void runInstall(failed.map((p) => p.emu.id))}
+                      >
+                        Retry {failed.length} failed
+                      </button>
+                    )}
+                    <button className="primary" onClick={() => void finish()}>
+                      Finish
+                    </button>
+                  </span>
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

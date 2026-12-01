@@ -1,9 +1,14 @@
 {
   "id": "mgba",
   "name": "mGBA",
-  "version": "0.10.x",
+  "version": "0.10.5",
   "systems": ["gb", "gbc", "gba"],
-  "source": null,
+  "source": {
+    "url": "https://github.com/mgba-emu/mgba/releases/download/0.10.5/mGBA-0.10.5-win64.7z",
+    "archive": "7z",
+    "sha256": "b497a57c7d9093834dadc64f33a90f7c411439c21fdb8a0143255a45ea37563a",
+    "size": 14156919
+  },
   "exe": "mGBA.exe",
   "launch": ["{rom}"],
   "extensions": {

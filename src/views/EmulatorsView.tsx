@@ -1,17 +1,109 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
-import type { EmulatorInfo, ManifestPreview } from "../types";
+import { formatBytes } from "../format";
+import type {
+  EmulatorInfo,
+  HubFolderKind,
+  InstallProgress,
+  ManifestPreview,
+} from "../types";
 
 interface Props {
   emulators: EmulatorInfo[];
+  onOpenFolder: (kind: HubFolderKind) => void;
   onChanged: () => void;
   onError: (msg: string) => void;
   onInfo: (msg: string) => void;
 }
 
-export default function EmulatorsView({ emulators, onChanged, onError, onInfo }: Props) {
+function progressText(p: InstallProgress | undefined): string {
+  if (!p) return "Starting…";
+  if (p.stage === "downloading") {
+    return p.total > 0
+      ? `Downloading ${formatBytes(p.done)} of ${formatBytes(p.total)}`
+      : `Downloading ${formatBytes(p.done)}`;
+  }
+  if (p.stage === "extracting") return "Unpacking…";
+  return "Finishing…";
+}
+
+export default function EmulatorsView({
+  emulators,
+  onOpenFolder,
+  onChanged,
+  onError,
+  onInfo,
+}: Props) {
   const [preview, setPreview] = useState<ManifestPreview | null>(null);
+  const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const [progress, setProgress] = useState<Record<string, InstallProgress>>({});
+  const [confirmInstall, setConfirmInstall] = useState<EmulatorInfo | null>(null);
+  const [trusted, setTrusted] = useState(false);
+  const [confirmUninstall, setConfirmUninstall] = useState<EmulatorInfo | null>(null);
+
+  useEffect(() => {
+    const unlisten = listen<InstallProgress>("install-progress", (ev) => {
+      setProgress((prev) => ({ ...prev, [ev.payload.id]: ev.payload }));
+    });
+    return () => {
+      void unlisten.then((f) => f());
+    };
+  }, []);
+
+  const doInstall = async (e: EmulatorInfo, allowUnverified: boolean) => {
+    setBusy((b) => ({ ...b, [e.id]: true }));
+    try {
+      const r = await api.installEmulator(e.id, allowUnverified);
+      onInfo(
+        r.verified
+          ? `${r.emulator.name} installed. The download matched its pinned SHA-256.`
+          : `${r.emulator.name} installed, but the download could not be verified. Its SHA-256 was ${r.sha256}. Add that to the manifest to pin it.`,
+      );
+      onChanged();
+    } catch (err) {
+      onError(String(err));
+    } finally {
+      setBusy((b) => {
+        const { [e.id]: _done, ...rest } = b;
+        return rest;
+      });
+      setProgress((p) => {
+        const { [e.id]: _done, ...rest } = p;
+        return rest;
+      });
+    }
+  };
+
+  const clickInstall = (e: EmulatorInfo) => {
+    if (e.unverifiedSource) {
+      setTrusted(false);
+      setConfirmInstall(e);
+    } else {
+      void doInstall(e, false);
+    }
+  };
+
+  const confirmedInstall = () => {
+    if (!confirmInstall || !trusted) return;
+    const e = confirmInstall;
+    setConfirmInstall(null);
+    void doInstall(e, true);
+  };
+
+  const doUninstall = async () => {
+    if (!confirmUninstall) return;
+    const e = confirmUninstall;
+    setConfirmUninstall(null);
+    try {
+      await api.uninstallEmulator(e.id);
+      onInfo(`${e.name} was removed.`);
+      onChanged();
+    } catch (err) {
+      onError(String(err));
+    }
+  };
 
   const pickManifest = async () => {
     try {
@@ -33,14 +125,18 @@ export default function EmulatorsView({ emulators, onChanged, onError, onInfo }:
       // Imports exactly the text that was shown, not the file again.
       const info = await api.importManifest(preview.json);
       setPreview(null);
-      onInfo(`Added ${info.name}. Put its files in ${info.installDir}`);
+      onInfo(
+        info.hasSource
+          ? `Added ${info.name}. You can install it from this list.`
+          : `Added ${info.name}. Put its files in ${info.installDir}`,
+      );
       onChanged();
     } catch (err) {
       onError(String(err));
     }
   };
 
-  const remove = async (id: string) => {
+  const removeManifest = async (id: string) => {
     try {
       await api.removeUserManifest(id);
       onChanged();
@@ -52,48 +148,161 @@ export default function EmulatorsView({ emulators, onChanged, onError, onInfo }:
   return (
     <>
       <div className="toolbar">
+        <button className="primary" onClick={() => onOpenFolder("emulators")}>
+          Open Emulators folder
+        </button>
         <button onClick={() => void pickManifest()}>Import manifest…</button>
         <button onClick={onChanged}>Refresh</button>
       </div>
       <p className="muted">
-        Automatic downloading arrives in the next stage. For now, copy an
-        emulator's files into its install folder (shown below) so that the
-        executable sits directly inside it.
+        Install downloads the emulator from its official release, checks it
+        against a pinned SHA-256, and unpacks it into its own folder inside the
+        Emulators folder. You can also copy an emulator's files into its folder
+        yourself so the executable sits directly inside it.
       </p>
 
-      {emulators.map((e) => (
-        <div key={e.id} className="row">
-          <div>
-            <h3>
-              {e.name} <span className="muted">{e.version}</span>
-              <span className={`badge ${e.installed ? "ok" : "warn"}`}>
-                {e.installed ? "Installed" : "Not installed"}
-              </span>
-              <span className="badge">{e.builtin ? "Built-in" : "Custom"}</span>
-              {e.unverifiedSource && <span className="badge bad">Unverified source</span>}
-            </h3>
-            <div className="muted">Systems: {e.systemNames.join(", ")}</div>
-            <div className="muted">
-              Install folder: <code>{e.installDir}</code> (expects <code>{e.exe}</code>)
-            </div>
-            {e.missingRequirements.length > 0 && (
-              <div className="muted" style={{ color: "var(--warn)" }}>
-                Missing required files:
-                {e.missingRequirements.map((p) => (
-                  <div key={p}>
-                    <code>{p}</code>
-                  </div>
-                ))}
+      {emulators.map((e) => {
+        const working = busy[e.id] === true;
+        return (
+          <div key={e.id} className="row">
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <h3>
+                {e.name} <span className="muted">{e.version}</span>
+                <span className={`badge ${e.installed ? "ok" : "warn"}`}>
+                  {e.installed
+                    ? e.manual
+                      ? "Installed (manual)"
+                      : "Installed"
+                    : "Not installed"}
+                </span>
+                {e.updateAvailable && (
+                  <span className="badge warn">
+                    Update available (have {e.installedVersion})
+                  </span>
+                )}
+                <span className="badge">{e.builtin ? "Built-in" : "Custom"}</span>
+                {e.unverifiedSource && (
+                  <span className="badge bad">Unverified source</span>
+                )}
+              </h3>
+              <div className="muted">Systems: {e.systemNames.join(", ")}</div>
+              <div className="muted">
+                Folder: <code>{e.installDir}</code> (expects <code>{e.exe}</code>)
               </div>
-            )}
+              {e.missingRequirements.length > 0 && (
+                <div className="muted" style={{ color: "var(--warn)" }}>
+                  Missing required files:
+                  {e.missingRequirements.map((p) => (
+                    <div key={p}>
+                      <code>{p}</code>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {working && (
+                <div style={{ marginTop: 8 }}>
+                  <progress
+                    style={{ width: "100%" }}
+                    value={progress[e.id]?.stage === "downloading" ? progress[e.id].done : undefined}
+                    max={progress[e.id]?.total || undefined}
+                  />
+                  <div className="muted">{progressText(progress[e.id])}</div>
+                </div>
+              )}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {e.hasSource && !e.installed && (
+                <button
+                  className="primary"
+                  disabled={working}
+                  onClick={() => clickInstall(e)}
+                >
+                  Install
+                </button>
+              )}
+              {e.updateAvailable && (
+                <button
+                  className="primary"
+                  disabled={working}
+                  onClick={() => clickInstall(e)}
+                >
+                  Update
+                </button>
+              )}
+              {e.installed && (
+                <button
+                  className="danger"
+                  disabled={working}
+                  onClick={() => setConfirmUninstall(e)}
+                >
+                  Uninstall
+                </button>
+              )}
+              {!e.builtin && (
+                <button className="danger" onClick={() => void removeManifest(e.id)}>
+                  Remove manifest
+                </button>
+              )}
+            </div>
           </div>
-          {!e.builtin && (
-            <button className="danger" onClick={() => void remove(e.id)}>
-              Remove
-            </button>
-          )}
+        );
+      })}
+
+      {confirmInstall && (
+        <div className="overlay" onClick={() => setConfirmInstall(null)}>
+          <div className="dialog" onClick={(ev) => ev.stopPropagation()}>
+            <h2>Install without verification?</h2>
+            <p>
+              <strong>{confirmInstall.name}</strong> has a download address but
+              no pinned SHA-256, so Xtra-Gme can't check that the file is the one
+              its author published.
+            </p>
+            <p className="muted">
+              Download address: <code>{confirmInstall.sourceUrl}</code>
+            </p>
+            <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+              <input
+                type="checkbox"
+                checked={trusted}
+                onChange={(ev) => setTrusted(ev.target.checked)}
+              />
+              <span>
+                I understand this download can't be verified, and I trust where it
+                comes from.
+              </span>
+            </label>
+            <div className="actions">
+              <button onClick={() => setConfirmInstall(null)}>Cancel</button>
+              <button
+                className="primary"
+                disabled={!trusted}
+                onClick={confirmedInstall}
+              >
+                Download and install
+              </button>
+            </div>
+          </div>
         </div>
-      ))}
+      )}
+
+      {confirmUninstall && (
+        <div className="overlay" onClick={() => setConfirmUninstall(null)}>
+          <div className="dialog" onClick={(ev) => ev.stopPropagation()}>
+            <h2>Uninstall {confirmUninstall.name}?</h2>
+            <p>
+              This deletes everything in <code>{confirmUninstall.installDir}</code>,
+              including any save files, save states, and settings the emulator
+              keeps there. Your game files are not touched. This can't be undone.
+            </p>
+            <div className="actions">
+              <button onClick={() => setConfirmUninstall(null)}>Cancel</button>
+              <button className="danger" onClick={() => void doUninstall()}>
+                Delete emulator
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {preview && (
         <div className="overlay" onClick={() => setPreview(null)}>
@@ -158,6 +367,18 @@ export default function EmulatorsView({ emulators, onChanged, onError, onInfo }:
                       </div>
                     ))}
               </dd>
+              {preview.manifest.create_files.length > 0 && (
+                <>
+                  <dt>Creates files</dt>
+                  <dd>
+                    {preview.manifest.create_files.map((f) => (
+                      <div key={f}>
+                        <code>{f}</code>
+                      </div>
+                    ))}
+                  </dd>
+                </>
+              )}
             </dl>
             <div className="actions">
               <button onClick={() => setPreview(null)}>Cancel</button>

@@ -13,7 +13,17 @@ export interface Game {
 export interface RomFolder {
   id: number;
   path: string;
+  builtin: boolean;
 }
+
+export interface HubInfo {
+  root: string;
+  emulatorsDir: string;
+  gamesDir: string;
+  fellBack: boolean;
+}
+
+export type HubFolderKind = "emulators" | "games";
 
 export interface EmulatorInfo {
   id: string;
@@ -26,14 +36,34 @@ export interface EmulatorInfo {
   exe: string;
   builtin: boolean;
   sourceUrl: string | null;
+  downloadSize: number | null;
+  notes: string | null;
+  hasSource: boolean;
   unverifiedSource: boolean;
+  installedVersion: string | null;
+  updateAvailable: boolean;
+  manual: boolean;
   missingRequirements: string[];
+}
+
+export interface InstallResult {
+  emulator: EmulatorInfo;
+  sha256: string;
+  verified: boolean;
+}
+
+export interface InstallProgress {
+  id: string;
+  stage: "downloading" | "extracting" | "finishing" | string;
+  done: number;
+  total: number;
 }
 
 export interface ManifestSource {
   url: string;
   archive: string;
   sha256: string | null;
+  size: number | null;
 }
 
 export interface ManifestRequirement {
@@ -52,6 +82,8 @@ export interface Manifest {
   launch: string[];
   extensions: Record<string, string[]>;
   requires: ManifestRequirement[];
+  create_files: string[];
+  notes: string | null;
 }
 
 export interface ManifestPreview {

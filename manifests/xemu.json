@@ -1,0 +1,19 @@
+{
+  "id": "xemu",
+  "name": "xemu",
+  "version": "0.8.139",
+  "systems": ["xbox"],
+  "source": {
+    "url": "https://github.com/xemu-project/xemu/releases/download/v0.8.139/xemu-win-x86_64-release.zip",
+    "archive": "zip",
+    "sha256": "fbb14dd7ea08120ca9ec99c955758786645af16a5058250553b3b7d7592e8701",
+    "size": 11420991
+  },
+  "exe": "xemu.exe",
+  "launch": ["-config_path", "{install_dir}\\xemu.toml", "-dvd_path", "{rom}"],
+  "extensions": {
+    "xbox": ["iso"]
+  },
+  "notes": "Needs your own Xbox BIOS, boot ROM and hard-disk image, which you select in xemu's Settings.",
+  "requires": []
+}

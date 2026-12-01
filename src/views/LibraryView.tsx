@@ -7,9 +7,16 @@ interface Props {
   onOpen: (id: number) => void;
   onPlay: (id: number) => void;
   onGoSettings: () => void;
+  onOpenGames: () => void;
 }
 
-export default function LibraryView({ games, onOpen, onPlay, onGoSettings }: Props) {
+export default function LibraryView({
+  games,
+  onOpen,
+  onPlay,
+  onGoSettings,
+  onOpenGames,
+}: Props) {
   const [system, setSystem] = useState<string>("all");
   const [query, setQuery] = useState("");
 
@@ -32,10 +39,16 @@ export default function LibraryView({ games, onOpen, onPlay, onGoSettings }: Pro
     return (
       <div className="empty">
         <h2>No games yet</h2>
-        <p>Add a ROM folder in Settings and scan it. Your games will show up here.</p>
-        <button className="primary" onClick={onGoSettings}>
-          Go to Settings
-        </button>
+        <p>
+          Drop your game files into the Games folder, or add another ROM folder
+          in Settings. They'll show up here after a scan.
+        </p>
+        <div className="toolbar" style={{ justifyContent: "center" }}>
+          <button className="primary" onClick={onOpenGames}>
+            Open Games folder
+          </button>
+          <button onClick={onGoSettings}>Go to Settings</button>
+        </div>
       </div>
     );
   }

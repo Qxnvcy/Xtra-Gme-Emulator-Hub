@@ -134,7 +134,7 @@ pub fn launch(app: &AppHandle, game_id: i64) -> AppResult<()> {
     };
 
     if !missing.is_empty() {
-        let list: Vec<String> = missing.iter().map(|p| p.display().to_string()).collect();
+        let list: Vec<String> = missing.iter().map(|f| f.describe()).collect();
         return Err(AppError::msg(format!(
             "{} needs files that are missing. Place them at: {}",
             manifest.name,

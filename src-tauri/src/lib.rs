@@ -1,6 +1,9 @@
 mod commands;
 mod db;
+mod detect;
 mod error;
+mod extract;
+mod installer;
 mod launcher;
 mod manifest;
 mod paths;
@@ -15,16 +18,29 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            // %AppData%\Xtra-Gme\
-            let root = app.path().data_dir()?.join("Xtra-Gme");
+            // Portable hub: the folder the exe lives in. Falls back to
+            // %AppData%\Xtra-Gme if that folder isn't writable.
+            let exe_dir = std::env::current_exe()?
+                .parent()
+                .map(|p| p.to_path_buf())
+                .ok_or("could not find the folder the app is running from")?;
+            let fallback = app.path().data_dir()?.join("Xtra-Gme");
+            let (root, fell_back) = paths::resolve_root(&exe_dir, fallback);
             let paths = paths::Paths::new(root);
             paths.ensure()?;
-            let db = db::Db::open(&paths.db_file())?;
+            let mut db = db::Db::open(&paths.db_file())?;
+            db.ensure_hub_games_folder(&paths.games().to_string_lossy())?;
             let registry = registry::Registry::load(&paths);
-            app.manage(state::AppState::new(paths, db, registry));
+            app.manage(state::AppState::new(paths, db, registry, fell_back));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::get_setup_done,
+            commands::set_setup_done,
+            commands::hub_info,
+            commands::open_folder,
+            commands::install_emulator,
+            commands::uninstall_emulator,
             commands::list_emulators,
             commands::preview_manifest,
             commands::import_manifest,

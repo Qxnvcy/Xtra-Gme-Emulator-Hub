@@ -1,0 +1,25 @@
+{
+  "id": "duckstation",
+  "name": "DuckStation",
+  "version": "0.1-12777",
+  "systems": ["ps1"],
+  "source": {
+    "url": "https://github.com/stenzek/duckstation/releases/download/v0.1-12777/duckstation-windows-x64-release.zip",
+    "archive": "zip",
+    "sha256": "6e3d9840cff53593cf1b8fc8540be163449c3606b1d17ae31d5f8b4db4944278",
+    "size": 75137257
+  },
+  "exe": "duckstation-qt-x64-ReleaseLTCG.exe",
+  "launch": ["-batch", "{rom}"],
+  "extensions": {
+    "ps1": ["iso", "cue"]
+  },
+  "requires": [
+    {
+      "file": "*.bin",
+      "folder": "bios",
+      "note": "Place your own PlayStation BIOS dump (a .bin file) in this folder"
+    }
+  ],
+  "create_files": ["portable.txt"]
+}

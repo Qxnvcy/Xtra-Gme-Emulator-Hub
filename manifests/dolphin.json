@@ -1,0 +1,20 @@
+{
+  "id": "dolphin",
+  "name": "Dolphin",
+  "version": "2609b",
+  "systems": ["gamecube", "wii"],
+  "source": {
+    "url": "https://dl.dolphin-emu.org/releases/2609b/dolphin-2609b-x64.7z",
+    "archive": "7z",
+    "sha256": "926eb7594d885b4fba8fd9807058d90618efab4b3d75d1ef297022ba14925133",
+    "size": 20028240
+  },
+  "exe": "Dolphin.exe",
+  "launch": ["--batch", "--exec", "{rom}"],
+  "extensions": {
+    "gamecube": ["iso", "gcm", "rvz", "wia"],
+    "wii": ["iso", "wbfs", "rvz", "wia"]
+  },
+  "requires": [],
+  "create_files": ["portable.txt"]
+}

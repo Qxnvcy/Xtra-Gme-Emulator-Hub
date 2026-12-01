@@ -60,4 +60,10 @@ h2 { margin-top: 24px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; word-break: break-word; }
 pre.log { background: #0b0d16; border: 1px solid var(--border); border-radius: 6px; padding: 10px; max-height: 220px; overflow: auto; white-space: pre-wrap; }
+.grp { font-size: 11px; color: var(--muted); margin: 14px 0 6px; letter-spacing: .05em; }
+.cgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
+.copt { display: flex; align-items: center; gap: 8px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 13px; }
+.copt.on { border-color: var(--accent); }
+.copt .emu { margin-left: auto; font-size: 11px; color: var(--muted); }
+.copt select.mini { margin-left: auto; padding: 1px 4px; font-size: 11px; }
 .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }

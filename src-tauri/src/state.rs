@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard};
 
 use crate::db::Db;
@@ -9,14 +10,20 @@ pub struct AppState {
     pub paths: Paths,
     pub db: Mutex<Db>,
     pub registry: Mutex<Registry>,
+    /// The hub folder wasn't writable, so data lives under %AppData% instead.
+    pub fell_back: bool,
+    /// Emulator ids with an install/update running right now.
+    pub installing: Mutex<HashSet<String>>,
 }
 
 impl AppState {
-    pub fn new(paths: Paths, db: Db, registry: Registry) -> AppState {
+    pub fn new(paths: Paths, db: Db, registry: Registry, fell_back: bool) -> AppState {
         AppState {
             paths,
             db: Mutex::new(db),
             registry: Mutex::new(registry),
+            fell_back,
+            installing: Mutex::new(HashSet::new()),
         }
     }
 

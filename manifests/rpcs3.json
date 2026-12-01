@@ -1,0 +1,19 @@
+{
+  "id": "rpcs3",
+  "name": "RPCS3",
+  "version": "0.0.44-20683",
+  "systems": ["ps3"],
+  "source": {
+    "url": "https://github.com/RPCS3/rpcs3-binaries-win/releases/download/build-26c0f450b42c28a9fe745fdfe8ff4246543a36c5/rpcs3-v0.0.44-20683-26c0f450_win64_msvc.7z",
+    "archive": "7z",
+    "sha256": "063b656739e9997bb2b7f6aaa61c2eaead9106d2542b09dfaaa091506872a14c",
+    "size": 37597324
+  },
+  "exe": "rpcs3.exe",
+  "launch": ["--no-gui", "{rom}"],
+  "extensions": {
+    "ps3": ["iso"]
+  },
+  "notes": "Needs PS3 firmware from your own console. After installing, open RPCS3 once and use File > Install Firmware.",
+  "requires": []
+}

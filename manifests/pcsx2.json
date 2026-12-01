@@ -1,0 +1,25 @@
+{
+  "id": "pcsx2",
+  "name": "PCSX2",
+  "version": "2.8.2",
+  "systems": ["ps2"],
+  "source": {
+    "url": "https://github.com/PCSX2/pcsx2/releases/download/v2.8.2/pcsx2-v2.8.2-windows-x64-Qt.7z",
+    "archive": "7z",
+    "sha256": "7dfc829ca1994cc1045ac49f05e39b6cf968b72e6a374c40e05c2a2b4ac200b4",
+    "size": 25670075
+  },
+  "exe": "pcsx2-qt.exe",
+  "launch": ["-batch", "{rom}"],
+  "extensions": {
+    "ps2": ["iso"]
+  },
+  "requires": [
+    {
+      "file": "*.bin",
+      "folder": "bios",
+      "note": "Place your own PlayStation 2 BIOS dump (a .bin file) in this folder"
+    }
+  ],
+  "create_files": ["portable.ini"]
+}
