@@ -1,0 +1,20 @@
+{
+  "id": "xenia",
+  "name": "Xenia Canary",
+  "version": "02d2cb5",
+  "systems": ["xbox360"],
+  "source": {
+    "url": "https://github.com/xenia-canary/xenia-canary-releases/releases/download/02d2cb5/xenia_canary_windows_.zip",
+    "archive": "zip",
+    "sha256": "1adbb2c1c69cbd5fabadb43d03b4c407db3b245de922e11aba699867c68d0796",
+    "size": 4975811
+  },
+  "exe": "xenia_canary.exe",
+  "launch": ["{rom}"],
+  "extensions": {
+    "xbox360": ["xex", "iso", "zar"]
+  },
+  "notes": "Experimental: many Xbox 360 games don't run or run poorly. Needs a Vulkan or Direct3D 12 graphics card.",
+  "requires": [],
+  "create_files": ["portable.txt"]
+}

@@ -149,6 +149,17 @@ pub fn classify_disc(path: &Path, candidates: &BTreeSet<String>) -> Option<Strin
         matches.push("xbox");
     }
 
+    // Xbox 360 disc images keep the same XDVDFS volume descriptor, but inside
+    // the game partition at one of the known XGD offsets.
+    for base in [0x0FD9_0000u64, 0x0209_0000, 0x1830_0000] {
+        if read_at(&mut f, base + 32 * SECTOR, 20).as_deref()
+            == Some(b"MICROSOFT*XBOX*MEDIA".as_slice())
+        {
+            matches.push("xbox360");
+            break;
+        }
+    }
+
     let hits: Vec<&&str> = matches.iter().filter(|s| candidates.contains(**s)).collect();
     if hits.len() == 1 {
         Some((*hits[0]).to_string())

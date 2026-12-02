@@ -20,6 +20,9 @@ pub fn display_name(id: &str) -> String {
         "wii" => "Wii",
         "switch" => "Nintendo Switch",
         "xbox" => "Xbox",
+        "xbox360" => "Xbox 360",
+        "wiiu" => "Wii U",
+        "atari2600" => "Atari 2600",
         other => other,
     };
     name.to_string()

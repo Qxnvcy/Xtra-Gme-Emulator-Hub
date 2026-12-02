@@ -120,6 +120,8 @@ pub fn run() {
             commands::set_start_menu,
             commands::get_close_on_launch,
             commands::set_close_on_launch,
+            commands::open_emulator_folder,
+            commands::open_emulator_page,
             commands::get_setup_done,
             commands::set_setup_done,
             commands::hub_info,

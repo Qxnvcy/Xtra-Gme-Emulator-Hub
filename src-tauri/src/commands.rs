@@ -33,6 +33,8 @@ pub struct EmulatorInfo {
     pub download_size: Option<u64>,
     /// Plain-text heads-up from the manifest (e.g. "needs your own BIOS").
     pub notes: Option<String>,
+    /// Official page for emulators that can't be downloaded directly.
+    pub homepage: Option<String>,
     /// The manifest has a download address, so the app can install it.
     pub has_source: bool,
     /// A download source is declared but has no pinned SHA-256.
@@ -94,6 +96,7 @@ fn info(reg: &Registry, e: &Entry) -> EmulatorInfo {
     EmulatorInfo {
         download_size: m.source.as_ref().and_then(|s| s.size),
         notes: m.notes.clone(),
+        homepage: m.homepage.clone(),
         has_source: m.source.is_some(),
         installed_version: marker.as_ref().map(|k| k.version.clone()),
         update_available: m.source.is_some()
@@ -170,6 +173,45 @@ pub fn open_folder(state: State<'_, AppState>, kind: String) -> CmdResult<()> {
         .arg(&dir)
         .spawn()
         .map_err(|e| AppError::msg(format!("could not open the folder: {e}")))?;
+    Ok(())
+}
+
+/// Open an emulator's own folder in Explorer (created if it isn't there yet).
+#[tauri::command]
+pub fn open_emulator_folder(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    let dir = {
+        let reg = state.registry()?;
+        let m = &reg
+            .get(&id)
+            .ok_or_else(|| AppError::msg(format!("unknown emulator '{id}'")))?
+            .manifest;
+        reg.install_dir(m)
+    };
+    std::fs::create_dir_all(&dir)?;
+    std::process::Command::new("explorer.exe")
+        .arg(&dir)
+        .spawn()
+        .map_err(|e| AppError::msg(format!("could not open the folder: {e}")))?;
+    Ok(())
+}
+
+/// Open an emulator's official page in the browser. The address comes from the
+/// manifest (checked to be https), never from the UI.
+#[tauri::command]
+pub fn open_emulator_page(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    let url = {
+        let reg = state.registry()?;
+        reg.get(&id)
+            .and_then(|e| e.manifest.homepage.clone())
+            .ok_or_else(|| AppError::msg("this emulator has no web page listed"))?
+    };
+    if !url.starts_with("https://") {
+        return Err(AppError::msg("refusing to open a non-https address"));
+    }
+    std::process::Command::new("explorer.exe")
+        .arg(&url)
+        .spawn()
+        .map_err(|e| AppError::msg(format!("could not open the browser: {e}")))?;
     Ok(())
 }
 

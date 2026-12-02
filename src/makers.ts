@@ -10,6 +10,8 @@ const MAKER: Record<string, string> = {
   "3ds": "Nintendo",
   gamecube: "Nintendo",
   wii: "Nintendo",
+  wiiu: "Nintendo",
+  switch: "Nintendo",
   ps1: "Sony",
   ps2: "Sony",
   ps3: "Sony",
@@ -17,9 +19,11 @@ const MAKER: Record<string, string> = {
   genesis: "Sega",
   mastersystem: "Sega",
   xbox: "Microsoft",
+  xbox360: "Microsoft",
+  atari2600: "Atari",
 };
 
-export const MAKER_ORDER = ["Nintendo", "Sony", "Sega", "Microsoft", "Other"];
+export const MAKER_ORDER = ["Nintendo", "Sony", "Sega", "Microsoft", "Atari", "Other"];
 
 export function makerOf(system: string): string {
   return MAKER[system] ?? "Other";

@@ -1,0 +1,14 @@
+{
+  "id": "project64",
+  "name": "Project64",
+  "version": "3.0",
+  "systems": ["n64"],
+  "exe": "Project64.exe",
+  "launch": ["{rom}"],
+  "extensions": {
+    "n64": ["z64", "n64", "v64"]
+  },
+  "homepage": "https://www.pj64-emu.com/",
+  "notes": "Project64 only ships as an installer, so it can't be downloaded here. Install it from pj64-emu.com (or copy an existing install) into this folder so Project64.exe sits directly inside it.",
+  "requires": []
+}

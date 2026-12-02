@@ -60,6 +60,10 @@ pub struct Manifest {
     /// Plain-text heads-up shown during setup, e.g. "Needs your own BIOS".
     #[serde(default)]
     pub notes: Option<String>,
+    /// Official page to get the emulator from when it has no direct download
+    /// (shown as a "Get it" button that opens the user's browser).
+    #[serde(default)]
+    pub homepage: Option<String>,
 }
 
 fn bad<T>(m: impl Into<String>) -> AppResult<T> {
@@ -144,6 +148,14 @@ impl Manifest {
         }
         if self.version.trim().is_empty() || self.version.len() > 40 {
             return bad("version is required (max 40 characters)");
+        }
+        if let Some(h) = &self.homepage {
+            if !h.starts_with("https://")
+                || h.len() > 300
+                || h.chars().any(|c| c.is_whitespace() || c.is_control())
+            {
+                return bad("homepage must be an https:// address (max 300 characters, no spaces)");
+            }
         }
         if self.systems.is_empty() {
             return bad("systems must list at least one system");

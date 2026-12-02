@@ -1,0 +1,20 @@
+{
+  "id": "cemu",
+  "name": "Cemu",
+  "version": "2.6",
+  "systems": ["wiiu"],
+  "source": {
+    "url": "https://github.com/cemu-project/Cemu/releases/download/v2.6/cemu-2.6-windows-x64.zip",
+    "archive": "zip",
+    "sha256": "a6bcc2bc42a362d10213819948f3152fae7d47f70067f25939b51d3ddcfb0896",
+    "size": 26374093
+  },
+  "exe": "Cemu.exe",
+  "launch": ["-g", "{rom}"],
+  "extensions": {
+    "wiiu": ["wua", "wud", "wux", "rpx"]
+  },
+  "notes": "Wii U games may need online files or keys from your own console; see the Cemu site.",
+  "requires": [],
+  "create_files": ["portable/.keep"]
+}

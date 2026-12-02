@@ -50,6 +50,7 @@ export interface EmulatorInfo {
   sourceUrl: string | null;
   downloadSize: number | null;
   notes: string | null;
+  homepage: string | null;
   hasSource: boolean;
   unverifiedSource: boolean;
   installedVersion: string | null;

@@ -12,6 +12,7 @@ use crate::paths::Paths;
 const BUNDLED: &[(&str, &str)] = &[
     ("ares.json", include_str!("../../manifests/ares.json")),
     ("azahar.json", include_str!("../../manifests/azahar.json")),
+    ("cemu.json", include_str!("../../manifests/cemu.json")),
     ("dolphin.json", include_str!("../../manifests/dolphin.json")),
     ("duckstation.json", include_str!("../../manifests/duckstation.json")),
     ("melonds.json", include_str!("../../manifests/melonds.json")),
@@ -19,9 +20,13 @@ const BUNDLED: &[(&str, &str)] = &[
     ("mgba.json", include_str!("../../manifests/mgba.json")),
     ("pcsx2.json", include_str!("../../manifests/pcsx2.json")),
     ("ppsspp.json", include_str!("../../manifests/ppsspp.json")),
+    ("project64.json", include_str!("../../manifests/project64.json")),
     ("rmg.json", include_str!("../../manifests/rmg.json")),
     ("rpcs3.json", include_str!("../../manifests/rpcs3.json")),
+    ("snes9x.json", include_str!("../../manifests/snes9x.json")),
+    ("stella.json", include_str!("../../manifests/stella.json")),
     ("xemu.json", include_str!("../../manifests/xemu.json")),
+    ("xenia.json", include_str!("../../manifests/xenia.json")),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,11 +88,10 @@ mod tests {
         for (name, text) in BUNDLED {
             let m = manifest::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(ids.insert(m.id.clone()), "{name}: duplicate id {}", m.id);
-            let src = m
-                .source
-                .as_ref()
-                .unwrap_or_else(|| panic!("{name}: bundled manifests need a source"));
-            assert!(src.sha256.is_some(), "{name}: bundled manifests must pin sha256");
+            // Emulators with no download (installed by hand) have nothing to pin.
+            if let Some(src) = m.source.as_ref() {
+                assert!(src.sha256.is_some(), "{name}: bundled downloads must pin sha256");
+            }
         }
     }
 }

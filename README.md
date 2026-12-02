@@ -1,4 +1,4 @@
-# Xtra-Gme-Emulator-Hub
+﻿# Xtra-Gme-Emulator-Hub
 
 One front door for emulation. Xtra-Gme-Emulator-Hub is a Windows desktop app that
 keeps all your games in one library and opens each one in the right emulator.
@@ -6,7 +6,7 @@ Popular emulators install with one click; any other emulator can be added with a
 small manifest file.
 
 > **Status: early development (pre-release).** The library, launcher, one-click
-> installs for 12 bundled emulators, cover art, and themes work. Cover art for
+> installs for 15 bundled emulators, cover art, and themes work. Cover art for
 > disc-based consoles (PS1, PS2, GameCube, Wii, PSP) is not automatic yet.
 
 ## What it does

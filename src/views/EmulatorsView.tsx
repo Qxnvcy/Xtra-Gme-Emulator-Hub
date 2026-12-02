@@ -42,6 +42,7 @@ export default function EmulatorsView({
   const [progress, setProgress] = useState<Record<string, InstallProgress>>({});
   const [confirmInstall, setConfirmInstall] = useState<EmulatorInfo | null>(null);
   const [trusted, setTrusted] = useState(false);
+  const [query, setQuery] = useState("");
   const [confirmUninstall, setConfirmUninstall] = useState<EmulatorInfo | null>(null);
 
   useEffect(() => {
@@ -160,6 +161,15 @@ export default function EmulatorsView({
         pinned SHA-256 before anything is unpacked. Each emulator gets its own folder.
       </p>
 
+      <input
+        type="search"
+        className="emu-search"
+        placeholder="Add any console to highlight (e.g. Wii U, PlayStation, N64)…"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        aria-label="Highlight emulators by console"
+      />
+
       {MAKER_ORDER.map((maker) => {
         const list = emulators.filter((e) => makerOf(e.systems[0] ?? "") === maker);
         if (list.length === 0) return null;
@@ -169,8 +179,17 @@ export default function EmulatorsView({
             <div className="etiles">
               {list.map((e) => {
                 const working = busy[e.id] === true;
+                const q = query.trim().toLowerCase();
+                const hit =
+                  q !== "" &&
+                  (e.name.toLowerCase().includes(q) ||
+                    e.systemNames.some((n) => n.toLowerCase().includes(q)) ||
+                    e.systems.some((n) => n.toLowerCase().includes(q)));
                 return (
-                  <div key={e.id} className="etile">
+                  <div
+                    key={e.id}
+                    className={`etile${hit ? " hit" : ""}${q !== "" && !hit ? " dim" : ""}`}
+                  >
                     <div className="etile-head">
                       <span className="etile-name">{e.name}</span>
                       <span className="muted">{e.version}</span>
@@ -182,6 +201,7 @@ export default function EmulatorsView({
                       {e.unverifiedSource && <span className="badge bad">Unverified</span>}
                     </div>
                     <div className="etile-sub">{e.systemNames.join(", ")}</div>
+                    {e.notes && <div className="etile-sub">{e.notes}</div>}
                     <div className="etile-path" title={`${e.installDir} (expects ${e.exe})`}>
                       {e.installDir}
                     </div>
@@ -206,6 +226,22 @@ export default function EmulatorsView({
                       </div>
                     )}
                     <div className="etile-foot">
+                      {!e.hasSource && !e.installed && e.homepage && (
+                        <>
+                          <button
+                            className="primary"
+                            title={e.homepage}
+                            onClick={() => void api.openEmulatorPage(e.id).catch((err) => onError(String(err)))}
+                          >
+                            Get {e.name}
+                          </button>
+                          <button
+                            onClick={() => void api.openEmulatorFolder(e.id).catch((err) => onError(String(err)))}
+                          >
+                            Open its folder
+                          </button>
+                        </>
+                      )}
                       {e.hasSource && !e.installed && (
                         <button className="primary" disabled={working} onClick={() => clickInstall(e)}>
                           Install{e.downloadSize ? ` · ${formatBytes(e.downloadSize)}` : ""}

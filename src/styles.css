@@ -458,3 +458,8 @@ button.kebab:hover, button.kebab[aria-expanded="true"] { color: var(--text); bor
 
 /* Already installed: shown, but can't be picked */
 .etile.off { opacity: .55; cursor: not-allowed; min-height: 0; }
+
+/* Emulators tab search: matching tiles light up, the rest fade back */
+.emu-search { width: 100%; max-width: 520px; margin: 4px 0 10px; padding: 8px 12px; }
+.etile.hit { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.etile.dim { opacity: .35; }

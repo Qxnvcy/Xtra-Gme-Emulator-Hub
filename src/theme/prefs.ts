@@ -217,6 +217,9 @@ const SYSTEM_COLORS: Record<string, string> = {
   genesis: "#1d6ed8",
   mastersystem: "#e11d48",
   xbox: "#16a34a",
+  xbox360: "#65a30d",
+  wiiu: "#0ea5e9",
+  atari2600: "#d97706",
 };
 
 /** Accent colour for a console; unknown (custom) systems get a neutral grey. */
