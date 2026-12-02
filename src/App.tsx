@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { api } from "./api";
 import type {
   CoverInfo,
@@ -8,11 +9,14 @@ import type {
   DropProgress,
   EmulatorInfo,
   Game,
+  GameActions,
   GameExited,
   HubFolderKind,
+  NeedEmulator,
   Notice,
   RomFolder,
 } from "./types";
+import InstallPrompt from "./views/InstallPrompt";
 import CoversSection from "./views/CoversSection";
 import HomeView from "./views/HomeView";
 import { summarizeDrop, summarizeScan } from "./format";
@@ -47,6 +51,9 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("home");
   const [refreshing, setRefreshing] = useState(false);
   const [games, setGames] = useState<Game[]>([]);
+  const [removed, setRemoved] = useState<Game[]>([]);
+  const [confirmRemove, setConfirmRemove] = useState<Game | null>(null);
+  const [needEmu, setNeedEmu] = useState<{ game: Game; need: NeedEmulator } | null>(null);
   const [emulators, setEmulators] = useState<EmulatorInfo[]>([]);
   const [folders, setFolders] = useState<RomFolder[]>([]);
   const [defaults, setDefaults] = useState<Record<string, string>>({});
@@ -95,6 +102,16 @@ export default function App() {
     void api.getCoversAuto().then(setCoversAuto).catch(() => undefined);
     void refreshCoverInfo();
   }, [refreshCoverInfo]);
+
+  // The tray icon's right-click menu can jump to a screen.
+  useEffect(() => {
+    const u = listen<string>("navigate", (ev) => {
+      if (ev.payload === "home" || ev.payload === "library") setTab(ev.payload);
+    });
+    return () => {
+      void u.then((f) => f());
+    };
+  }, []);
 
   // The background lookup tells us when a game's cover changes, and its progress.
   useEffect(() => {
@@ -155,12 +172,14 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [g, e, f, d] = await Promise.all([
+      const [g, e, f, d, rm] = await Promise.all([
         api.listGames(),
         api.listEmulators(),
         api.listFolders(),
         api.getSystemDefaults(),
+        api.listRemovedGames(),
       ]);
+      setRemoved(rm);
       setGames(g);
       setEmulators(e);
       setFolders(f);
@@ -185,6 +204,89 @@ export default function App() {
       setRefreshing(false);
     }
   }, [refresh, showError, showInfo]);
+
+  // The three-dots menu on game cards.
+  const changeIcon = useCallback(
+    async (g: Game) => {
+      try {
+        const path = await openDialog({
+          multiple: false,
+          directory: false,
+          filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg"] }],
+        });
+        if (typeof path !== "string") return;
+        await api.setCustomCover(g.id, path);
+        invalidateCover(g.id);
+        bumpCovers();
+        showInfo(`Changed the icon for ${g.title}.`);
+      } catch (err) {
+        showError(String(err));
+      }
+    },
+    [bumpCovers, showError, showInfo],
+  );
+
+  const resetIcon = useCallback(
+    async (g: Game) => {
+      try {
+        await api.resetCover(g.id);
+        invalidateCover(g.id);
+        bumpCovers();
+        showInfo(`${g.title} is using its automatic icon again.`);
+      } catch (err) {
+        showError(String(err));
+      }
+    },
+    [bumpCovers, showError, showInfo],
+  );
+
+  const togglePin = useCallback(
+    async (g: Game) => {
+      const pin = g.pinnedAt === null;
+      try {
+        await api.setGamePinned(g.id, pin);
+        await refresh();
+        showInfo(pin ? `Pinned ${g.title} to Home.` : `Unpinned ${g.title} from Home.`);
+      } catch (err) {
+        showError(String(err));
+      }
+    },
+    [refresh, showError, showInfo],
+  );
+
+  const doRemove = useCallback(async () => {
+    const g = confirmRemove;
+    setConfirmRemove(null);
+    if (!g) return;
+    try {
+      await api.removeGame(g.id);
+      await refresh();
+      showInfo(`Removed ${g.title} from your library. You can restore it in Settings.`);
+    } catch (err) {
+      showError(String(err));
+    }
+  }, [confirmRemove, refresh, showError, showInfo]);
+
+  const restoreGame = useCallback(
+    async (gameId: number) => {
+      try {
+        await api.restoreGame(gameId);
+        await refresh();
+        void api.startCoverJob();
+      } catch (err) {
+        showError(String(err));
+      }
+    },
+    [refresh, showError],
+  );
+
+  const gameActions: GameActions = {
+    hasCustomCover: (id) => coverInfo[id]?.source === "custom",
+    onChangeIcon: (g) => void changeIcon(g),
+    onResetIcon: (g) => void resetIcon(g),
+    onTogglePin: (g) => void togglePin(g),
+    onRemove: (g) => setConfirmRemove(g),
+  };
 
   // Files dropped on the window are copied into the Games folder, then the
   // library is refreshed so they show up straight away.
@@ -306,13 +408,19 @@ export default function App() {
   const play = useCallback(
     async (gameId: number) => {
       try {
-        await api.launchGame(gameId);
-        showInfo("Launching…");
+        const result = await api.launchGame(gameId);
+        if (result.needs) {
+          // The emulator isn't installed: ask whether to download it.
+          const game = games.find((g) => g.id === gameId);
+          if (game) setNeedEmu({ game, need: result.needs });
+        } else {
+          showInfo("Launching…");
+        }
       } catch (err) {
         showError(String(err));
       }
     },
-    [showError, showInfo],
+    [games, showError, showInfo],
   );
 
   const openGame = games.find((g) => g.id === openGameId) ?? null;
@@ -354,6 +462,7 @@ export default function App() {
       <main className="main">
         {tab === "home" && (
           <HomeView
+            actions={gameActions}
             games={games}
             emulators={emulators}
             coverVersion={coverVersion}
@@ -369,6 +478,7 @@ export default function App() {
         )}
         {tab === "library" && (
           <LibraryView
+            actions={gameActions}
             games={games}
             onOpen={setOpenGameId}
             onPlay={play}
@@ -390,6 +500,8 @@ export default function App() {
         )}
         {tab === "settings" && (
           <SettingsView
+            removedGames={removed}
+            onRestore={(id) => void restoreGame(id)}
             folders={folders}
             emulators={emulators}
             defaults={defaults}
@@ -425,6 +537,21 @@ export default function App() {
 
       {loading.show && <LoadingScreen step={loading.step} onFinished={finishLoading} />}
 
+      {needEmu && (
+        <InstallPrompt
+          game={needEmu.game}
+          need={needEmu.need}
+          onClose={() => setNeedEmu(null)}
+          onError={showError}
+          onOpenFolder={() => void openFolder("emulators")}
+          onInstalled={() => {
+            const gameId = needEmu.game.id;
+            setNeedEmu(null);
+            void refresh().then(() => play(gameId));
+          }}
+        />
+      )}
+
       {showSetup && (
         <SetupDialog
           emulators={emulators}
@@ -435,6 +562,29 @@ export default function App() {
           onChanged={refresh}
           onOpenGames={() => void openFolder("games")}
         />
+      )}
+
+      {confirmRemove && (
+        <div className="overlay" onClick={() => setConfirmRemove(null)}>
+          <div
+            className="dialog"
+            style={{ width: "min(460px, 100%)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2>Remove from library?</h2>
+            <p>
+              <strong>{confirmRemove.title}</strong> will disappear from your library
+              and Home. Its file stays where it is, so nothing is deleted. You can bring
+              it back from Settings, with its play time.
+            </p>
+            <div className="actions">
+              <button onClick={() => setConfirmRemove(null)}>Cancel</button>
+              <button className="danger" onClick={() => void doRemove()}>
+                Remove
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {openGame && (

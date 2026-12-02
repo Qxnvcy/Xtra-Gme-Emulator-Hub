@@ -1,8 +1,7 @@
 import { useMemo, useState, type CSSProperties } from "react";
-import type { Game } from "../types";
-import { formatPlaytime } from "../format";
+import type { Game, GameActions } from "../types";
 import { systemColor } from "../theme/prefs";
-import Cover from "./Cover";
+import GameCard from "./GameCard";
 
 const sysStyle = (id: string): CSSProperties =>
   ({ "--sys": systemColor(id) }) as CSSProperties;
@@ -17,6 +16,7 @@ interface Props {
   /** null = the user hasn't been asked about automatic cover download yet. */
   coversAuto: boolean | null;
   onAnswerCovers: (on: boolean) => void;
+  actions: GameActions;
 }
 
 export default function LibraryView({
@@ -28,6 +28,7 @@ export default function LibraryView({
   coverVersion,
   coversAuto,
   onAnswerCovers,
+  actions,
 }: Props) {
   const [system, setSystem] = useState<string>("all");
   const [query, setQuery] = useState("");
@@ -114,27 +115,15 @@ export default function LibraryView({
 
       <div className="grid">
         {shown.map((g) => (
-          <div
+          <GameCard
             key={g.id}
-            className="card"
-            data-sys={g.system}
-            style={sysStyle(g.system)}
-            onClick={() => onOpen(g.id)}
-          >
-            <div className="card-title">{g.title}</div>
-            <Cover game={g} version={coverVersion} />
-            <div className="card-sub">{g.systemName}</div>
-            <div className="card-sub">{formatPlaytime(g.playSeconds)}</div>
-            <button
-              className="primary"
-              onClick={(e) => {
-                e.stopPropagation();
-                onPlay(g.id);
-              }}
-            >
-              Play
-            </button>
-          </div>
+            game={g}
+            coverVersion={coverVersion}
+            actions={actions}
+            onOpen={onOpen}
+            onPlay={onPlay}
+            showPlaytime
+          />
         ))}
       </div>
       {shown.length === 0 && <p className="muted">No games match.</p>}

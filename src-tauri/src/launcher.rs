@@ -3,6 +3,7 @@ use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use serde::Serialize;
@@ -14,6 +15,18 @@ use crate::manifest::Manifest;
 use crate::registry::Registry;
 use crate::state::AppState;
 use crate::systems;
+
+/// Setting: hide the hub window while a game runs and bring it back afterwards.
+pub const CLOSE_FLAG: &str = "close_hub_on_launch";
+
+/// Show the hub window and put it in front (from the tray icon, or when a game ends).
+pub fn show_main_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -104,7 +117,72 @@ pub fn resolve<'a>(
     }
 }
 
-pub fn launch(app: &AppHandle, game_id: i64) -> AppResult<()> {
+/// An emulator the game needs but which isn't installed, for the "download it?" prompt.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NeedEmulator {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub system_name: String,
+    pub download_size: Option<u64>,
+    /// Has a download address with a pinned SHA-256, so it can be installed in one click.
+    pub can_download: bool,
+    pub install_dir: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchResult {
+    pub started: bool,
+    pub needs: Option<NeedEmulator>,
+}
+
+/// If the emulator this game would use isn't installed, say which one to offer.
+/// An explicit per-game or per-system choice is respected; otherwise the first
+/// emulator for the system that can be downloaded with a pinned hash.
+fn missing_emulator(
+    reg: &Registry,
+    game: &Game,
+    defaults: &BTreeMap<String, String>,
+) -> Option<NeedEmulator> {
+    let wanted = game
+        .emulator_override
+        .as_ref()
+        .or_else(|| defaults.get(&game.system));
+    let target: Option<&Manifest> = if let Some(id) = wanted {
+        reg.get(id)
+            .map(|e| &e.manifest)
+            .filter(|m| m.systems.contains(&game.system) && !reg.is_installed(m))
+    } else {
+        let c = reg.emulators_for(&game.system);
+        if c.is_empty() || c.iter().any(|m| reg.is_installed(m)) {
+            None
+        } else {
+            c.iter()
+                .find(|m| m.source.as_ref().map_or(false, |s| s.sha256.is_some()))
+                .copied()
+                .or_else(|| c.first().copied())
+        }
+    };
+    target.map(|m| NeedEmulator {
+        id: m.id.clone(),
+        name: m.name.clone(),
+        version: m.version.clone(),
+        system_name: systems::display_name(&game.system),
+        download_size: m.source.as_ref().and_then(|s| s.size),
+        can_download: m.source.as_ref().map_or(false, |s| s.sha256.is_some()),
+        install_dir: reg.install_dir(m).to_string_lossy().into_owned(),
+    })
+}
+
+fn already_running(title: &str) -> AppError {
+    AppError::msg(format!(
+        "{title} is already running. Only one game can be played at a time. Close it first."
+    ))
+}
+
+pub fn launch(app: &AppHandle, game_id: i64) -> AppResult<LaunchResult> {
     let state = app.state::<AppState>();
 
     let (game, defaults) = {
@@ -115,11 +193,24 @@ pub fn launch(app: &AppHandle, game_id: i64) -> AppResult<()> {
         (game, db.system_defaults()?)
     };
 
+    // Only one game at a time.
+    if let Some(title) = state.running.lock().ok().and_then(|r| r.clone()) {
+        return Err(already_running(&title));
+    }
+
     if !Path::new(&game.path).is_file() {
         return Err(AppError::msg(format!(
             "the game file is missing: {} (rescan your ROM folders)",
             game.path
         )));
+    }
+
+    // No emulator installed for this game: don't fail, let the UI offer to download it.
+    if let Some(need) = {
+        let reg = state.registry()?;
+        missing_emulator(&reg, &game, &defaults)
+    } {
+        return Ok(LaunchResult { started: false, needs: Some(need) });
     }
 
     let (manifest, exe, install_dir, missing) = {
@@ -163,9 +254,25 @@ pub fn launch(app: &AppHandle, game_id: i64) -> AppResult<()> {
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
 
+    // Claim the single "running" slot right before starting, so two quick
+    // clicks can't both get through.
+    {
+        let mut slot = state
+            .running
+            .lock()
+            .map_err(|_| AppError::msg("internal error: running lock poisoned"))?;
+        if let Some(title) = slot.as_ref() {
+            return Err(already_running(title));
+        }
+        *slot = Some(game.title.clone());
+    }
+
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
+            if let Ok(mut slot) = state.running.lock() {
+                *slot = None;
+            }
             let _ = writeln!(log, "[{}] failed to start: {e}", now());
             return Err(AppError::msg(format!(
                 "could not start {}: {e}",
@@ -173,6 +280,19 @@ pub fn launch(app: &AppHandle, game_id: i64) -> AppResult<()> {
             )));
         }
     };
+
+    // Optionally close the hub window while the game runs. The hub keeps
+    // running in the background (system tray) and brings the window back when
+    // the game ends. Without a tray icon the window is only minimized, so it
+    // can never be lost.
+    let close_hub = state.db()?.flag(CLOSE_FLAG).unwrap_or(false);
+    let tray = state.tray_ok.load(Ordering::SeqCst);
+    if close_hub {
+        state.hidden_for.fetch_add(1, Ordering::SeqCst);
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = if tray { w.hide() } else { w.minimize() };
+        }
+    }
 
     let started = Instant::now();
     let app2 = app.clone();
@@ -189,11 +309,18 @@ pub fn launch(app: &AppHandle, game_id: i64) -> AppResult<()> {
             }
         }
         let st = app2.state::<AppState>();
+        if let Ok(mut slot) = st.running.lock() {
+            *slot = None;
+        }
         if let Ok(db) = st.db() {
             let _ = db.record_play(game_id, seconds, now());
+        }
+        // Bring the hub window back once the last game it was hidden for ends.
+        if close_hub && st.hidden_for.fetch_sub(1, Ordering::SeqCst) == 1 {
+            show_main_window(&app2);
         }
         let _ = app2.emit("game-exited", GameExited { game_id, exit_code, seconds });
     });
 
-    Ok(())
+    Ok(LaunchResult { started: true, needs: None })
 }

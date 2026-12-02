@@ -1,13 +1,15 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import { summarizeScan } from "../format";
-import type { EmulatorInfo, HubFolderKind, RomFolder } from "../types";
+import type { EmulatorInfo, Game, HubFolderKind, RomFolder } from "../types";
 
 interface Props {
   folders: RomFolder[];
   emulators: EmulatorInfo[];
   defaults: Record<string, string>;
+  removedGames: Game[];
+  onRestore: (gameId: number) => void;
   onRunSetup: () => void;
   onOpenFolder: (kind: HubFolderKind) => void;
   onChanged: () => void;
@@ -19,6 +21,8 @@ export default function SettingsView({
   folders,
   emulators,
   defaults,
+  removedGames,
+  onRestore,
   onRunSetup,
   onOpenFolder,
   onChanged,
@@ -26,6 +30,39 @@ export default function SettingsView({
   onInfo,
 }: Props) {
   const [busy, setBusy] = useState(false);
+  const [closeHub, setCloseHub] = useState(false);
+
+  const [startMenu, setStartMenu] = useState(false);
+
+  useEffect(() => {
+    api.getCloseOnLaunch().then(setCloseHub).catch(() => undefined);
+    api.getStartMenu().then(setStartMenu).catch(() => undefined);
+  }, []);
+
+  const changeStartMenu = async (on: boolean) => {
+    setStartMenu(on);
+    try {
+      await api.setStartMenu(on);
+      onInfo(
+        on
+          ? "Added to the Start menu. Type its name in Windows search to find it."
+          : "Removed from the Start menu.",
+      );
+    } catch (err) {
+      setStartMenu(!on);
+      onError(String(err));
+    }
+  };
+
+  const changeCloseHub = async (on: boolean) => {
+    setCloseHub(on);
+    try {
+      await api.setCloseOnLaunch(on);
+    } catch (err) {
+      setCloseHub(!on);
+      onError(String(err));
+    }
+  };
 
   // system id -> { name, emulators that support it }
   const systems = useMemo(() => {
@@ -92,6 +129,44 @@ export default function SettingsView({
         <button onClick={onRunSetup}>Run setup again…</button>
       </div>
 
+      <h2>Windows</h2>
+      <label className="switchrow">
+        <input
+          type="checkbox"
+          checked={startMenu}
+          onChange={(e) => void changeStartMenu(e.target.checked)}
+        />
+        <span>
+          <strong>Show in the Start menu and Windows search</strong>
+          <br />
+          <span className="muted">
+            Adds a shortcut for your account only (no administrator rights), so
+            you can type "Xtra-Gme" in Start to open it. If you move the hub
+            folder, the shortcut fixes itself the next time you open the hub.
+            Unticking removes it.
+          </span>
+        </span>
+      </label>
+
+      <h2>When a game starts</h2>
+      <label className="switchrow">
+        <input
+          type="checkbox"
+          checked={closeHub}
+          onChange={(e) => void changeCloseHub(e.target.checked)}
+        />
+        <span>
+          <strong>Close the hub window while a game is running</strong>
+          <br />
+          <span className="muted">
+            The hub window closes when you press Play, but the hub keeps running
+            quietly in the background (look for its icon under the arrow in the
+            taskbar's hidden icons). It opens again by itself when the game
+            closes, or right-click the icon and choose Open to bring it back sooner.
+          </span>
+        </span>
+      </label>
+
       <h2>Hub folders</h2>
       <p className="muted">
         Everything lives next to the app: emulators in the Emulators folder and
@@ -154,6 +229,25 @@ export default function SettingsView({
           </select>
         </div>
       ))}
+
+      <h2>Removed games</h2>
+      <p className="muted">
+        Games you removed from the library. Their files are still in your folders;
+        restoring one brings it back with its play time and settings.
+      </p>
+      {removedGames.length === 0 ? (
+        <p className="muted">Nothing removed.</p>
+      ) : (
+        removedGames.map((g) => (
+          <div key={g.id} className="row">
+            <span>
+              <strong>{g.title}</strong>
+              <span className="muted"> · {g.systemName}</span>
+            </span>
+            <button onClick={() => onRestore(g.id)}>Restore</button>
+          </div>
+        ))
+      )}
     </>
   );
 }

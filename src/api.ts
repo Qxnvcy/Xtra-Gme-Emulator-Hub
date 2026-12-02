@@ -7,6 +7,7 @@ import type {
   HubInfo,
   InstallResult,
   IntakeReport,
+  LaunchResult,
   ManifestPreview,
   RomFolder,
   ScanReport,
@@ -14,6 +15,11 @@ import type {
 
 // One typed wrapper per Tauri command. Errors arrive as plain strings.
 export const api = {
+  setGamePinned: (gameId: number, pinned: boolean) =>
+    invoke<void>("set_game_pinned", { gameId, pinned }),
+  removeGame: (gameId: number) => invoke<void>("remove_game", { gameId }),
+  restoreGame: (gameId: number) => invoke<void>("restore_game", { gameId }),
+  listRemovedGames: () => invoke<Game[]>("list_removed_games"),
   addDropped: (paths: string[]) => invoke<IntakeReport>("add_dropped", { paths }),
   getCover: (gameId: number) => invoke<string | null>("get_cover", { gameId }),
   listCoverInfo: () => invoke<CoverInfo[]>("list_cover_info"),
@@ -28,6 +34,10 @@ export const api = {
   retryCovers: () => invoke<void>("retry_covers"),
   getUiPrefs: () => invoke<string>("get_ui_prefs"),
   setUiPrefs: (json: string) => invoke<void>("set_ui_prefs", { json }),
+  getStartMenu: () => invoke<boolean>("get_start_menu"),
+  setStartMenu: (on: boolean) => invoke<void>("set_start_menu", { on }),
+  getCloseOnLaunch: () => invoke<boolean>("get_close_on_launch"),
+  setCloseOnLaunch: (on: boolean) => invoke<void>("set_close_on_launch", { on }),
   getSetupDone: () => invoke<boolean>("get_setup_done"),
   setSetupDone: (done: boolean) => invoke<void>("set_setup_done", { done }),
   hubInfo: () => invoke<HubInfo>("hub_info"),
@@ -54,6 +64,6 @@ export const api = {
     invoke<Record<string, string>>("get_system_defaults"),
   setSystemDefault: (system: string, emulatorId: string | null) =>
     invoke<void>("set_system_default", { system, emulatorId }),
-  launchGame: (gameId: number) => invoke<void>("launch_game", { gameId }),
+  launchGame: (gameId: number) => invoke<LaunchResult>("launch_game", { gameId }),
   readGameLog: (gameId: number) => invoke<string>("read_game_log", { gameId }),
 };

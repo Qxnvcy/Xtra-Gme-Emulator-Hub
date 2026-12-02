@@ -16,6 +16,8 @@ small manifest file.
 - Launches each game in the emulator you choose (per game, per system, or automatic)
 - Tracks play time and keeps a log of each launch
 - Lets you add any emulator by importing a manifest (you confirm exactly what it will run)
+- A three-dots menu on every game: change its icon, pin it to the Home screen, or remove it
+  from the library (the file isn't touched, and Settings can restore it)
 - Themes, fonts and a loading screen you can change in the Customization tab
 
 ## What it does NOT do

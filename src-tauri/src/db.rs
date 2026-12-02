@@ -52,6 +52,11 @@ CREATE TABLE covers (
 );
 ";
 
+const SCHEMA_V5: &str = "
+ALTER TABLE games ADD COLUMN removed INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE games ADD COLUMN pinned_at INTEGER;
+";
+
 pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -78,6 +83,65 @@ pub struct Game {
     pub emulator_override: Option<String>,
     pub play_seconds: i64,
     pub last_played: Option<i64>,
+    /// When the game was pinned to Home (None = not pinned).
+    pub pinned_at: Option<i64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found(path: &str, title: &str) -> NewGame {
+        NewGame { path: path.to_string(), system: "gba".to_string(), title: title.to_string() }
+    }
+
+    #[test]
+    fn removed_games_stay_removed_after_a_rescan_and_can_be_restored() {
+        let file = std::env::temp_dir().join(format!("xtra-gme-db-{}.sqlite3", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let mut db = Db::open(&file).unwrap();
+        let folder = db.add_folder("C:\\Games").unwrap();
+        let games = vec![found("C:\\Games\\a.gba", "A"), found("C:\\Games\\b.gba", "B")];
+        db.apply_scan(folder.id, &games, true).unwrap();
+        let a = db.list_games().unwrap().into_iter().find(|g| g.title == "A").unwrap();
+        db.record_play(a.id, 120, 1000).unwrap();
+
+        // Pin, then remove: the game disappears and loses its pin.
+        db.set_pinned(a.id, true).unwrap();
+        assert!(db.get_game(a.id).unwrap().unwrap().pinned_at.is_some());
+        db.set_removed(a.id, true).unwrap();
+        assert_eq!(db.list_games().unwrap().len(), 1);
+        assert_eq!(db.list_removed_games().unwrap().len(), 1);
+        assert!(db.get_game(a.id).unwrap().unwrap().pinned_at.is_none());
+
+        // A rescan finds the file again, but must not bring the game back.
+        db.apply_scan(folder.id, &games, true).unwrap();
+        assert_eq!(db.list_games().unwrap().len(), 1, "rescan must not resurrect it");
+        assert!(db.games_for_cover_job().unwrap().iter().all(|g| g.title != "A"));
+
+        // Restoring keeps its play time.
+        db.set_removed(a.id, false).unwrap();
+        let back = db.get_game(a.id).unwrap().unwrap();
+        assert_eq!(back.play_seconds, 120);
+        assert_eq!(db.list_games().unwrap().len(), 2);
+
+        // Dropping the file in again brings a removed game back.
+        db.set_removed(a.id, true).unwrap();
+        db.unremove_paths(&["C:\\Games\\a.gba".to_string()]).unwrap();
+        assert_eq!(db.list_games().unwrap().len(), 2);
+
+        // Pins keep the order they were made in.
+        let b = db.list_games().unwrap().into_iter().find(|g| g.title == "B").unwrap();
+        db.set_pinned(a.id, true).unwrap();
+        db.set_pinned(b.id, true).unwrap();
+        db.set_pinned(a.id, true).unwrap(); // pinning twice doesn't reorder
+        let pa = db.get_game(a.id).unwrap().unwrap().pinned_at.unwrap();
+        let pb = db.get_game(b.id).unwrap().unwrap().pinned_at.unwrap();
+        assert!(pa <= pb);
+
+        drop(db);
+        let _ = std::fs::remove_file(&file);
+    }
 }
 
 /// What the database knows about one game's cover.
@@ -131,11 +195,12 @@ fn row_to_game(r: &rusqlite::Row) -> rusqlite::Result<Game> {
         emulator_override: r.get(5)?,
         play_seconds: r.get(6)?,
         last_played: r.get(7)?,
+        pinned_at: r.get(8)?,
     })
 }
 
 const GAME_COLS: &str =
-    "id, path, folder_id, system, title, emulator_override, play_seconds, last_played";
+    "id, path, folder_id, system, title, emulator_override, play_seconds, last_played, pinned_at";
 
 impl Db {
     pub fn open(path: &Path) -> AppResult<Db> {
@@ -162,7 +227,61 @@ impl Db {
                 "BEGIN; {SCHEMA_V4} PRAGMA user_version = 4; COMMIT;"
             ))?;
         }
+        if version < 5 {
+            conn.execute_batch(&format!(
+                "BEGIN; {SCHEMA_V5} PRAGMA user_version = 5; COMMIT;"
+            ))?;
+        }
         Ok(Db { conn })
+    }
+
+    // ---- pin / remove -----------------------------------------------------
+
+    /// Pin a game to the Home screen (or unpin it). Pinned games are ordered
+    /// by when they were pinned.
+    pub fn set_pinned(&self, game_id: i64, pinned: bool) -> AppResult<()> {
+        if pinned {
+            self.conn.execute(
+                "UPDATE games SET pinned_at = COALESCE(pinned_at, ?2) WHERE id = ?1",
+                params![game_id, now()],
+            )?;
+        } else {
+            self.conn.execute(
+                "UPDATE games SET pinned_at = NULL WHERE id = ?1",
+                params![game_id],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Hide a game from the library. The row is kept (so play time, emulator
+    /// choice and cover survive) and rescans leave it hidden; the game file
+    /// itself is never touched.
+    pub fn set_removed(&self, game_id: i64, removed: bool) -> AppResult<()> {
+        self.conn.execute(
+            "UPDATE games SET removed = ?2, pinned_at = CASE WHEN ?2 = 1 THEN NULL ELSE pinned_at END WHERE id = ?1",
+            params![game_id, removed as i64],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_removed_games(&self) -> AppResult<Vec<Game>> {
+        let sql = format!(
+            "SELECT {GAME_COLS} FROM games WHERE removed = 1 ORDER BY title COLLATE NOCASE"
+        );
+        let mut st = self.conn.prepare(&sql)?;
+        let rows = st.query_map([], row_to_game)?;
+        let out = rows.collect::<Result<Vec<_>, _>>()?;
+        Ok(out)
+    }
+
+    /// Bring back hidden games whose files the user just dropped in again.
+    pub fn unremove_paths(&self, paths: &[String]) -> AppResult<()> {
+        for p in paths {
+            self.conn
+                .execute("UPDATE games SET removed = 0 WHERE path = ?1", params![p])?;
+        }
+        Ok(())
     }
 
     // ---- cover art --------------------------------------------------------
@@ -256,8 +375,9 @@ impl Db {
         let mut st = self.conn.prepare(
             "SELECT g.id, g.path, g.system, g.title
              FROM games g LEFT JOIN covers c ON c.game_id = g.id
-             WHERE c.game_id IS NULL
-                OR (c.custom_file IS NULL AND c.hidden = 0 AND c.auto_state IN ('pending', 'failed'))
+             WHERE g.removed = 0
+               AND (c.game_id IS NULL
+                    OR (c.custom_file IS NULL AND c.hidden = 0 AND c.auto_state IN ('pending', 'failed')))
              ORDER BY g.id",
         )?;
         let rows = st.query_map([], |r| {
@@ -467,7 +587,9 @@ impl Db {
     }
 
     pub fn list_games(&self) -> AppResult<Vec<Game>> {
-        let sql = format!("SELECT {GAME_COLS} FROM games ORDER BY title COLLATE NOCASE");
+        let sql = format!(
+            "SELECT {GAME_COLS} FROM games WHERE removed = 0 ORDER BY title COLLATE NOCASE"
+        );
         let mut st = self.conn.prepare(&sql)?;
         let rows = st.query_map([], row_to_game)?;
         let out = rows.collect::<Result<Vec<_>, _>>()?;

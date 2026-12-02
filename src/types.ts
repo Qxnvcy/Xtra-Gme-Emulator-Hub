@@ -7,7 +7,19 @@ export interface Game {
   emulatorOverride: string | null;
   playSeconds: number;
   lastPlayed: number | null;
+  /** When the game was pinned to Home, or null if it isn't pinned. */
+  pinnedAt: number | null;
   systemName: string;
+}
+
+/** What the three-dots menu on a game card can do (implemented in App). */
+export interface GameActions {
+  /** True if the user chose their own image for this game. */
+  hasCustomCover: (gameId: number) => boolean;
+  onChangeIcon: (game: Game) => void;
+  onResetIcon: (game: Game) => void;
+  onTogglePin: (game: Game) => void;
+  onRemove: (game: Game) => void;
 }
 
 export interface RomFolder {
@@ -104,6 +116,23 @@ export interface GameExited {
   gameId: number;
   exitCode: number | null;
   seconds: number;
+}
+
+/** An emulator a game needs but which isn't installed yet. */
+export interface NeedEmulator {
+  id: string;
+  name: string;
+  version: string;
+  systemName: string;
+  downloadSize: number | null;
+  /** Can be installed in one click (download address with a pinned hash). */
+  canDownload: boolean;
+  installDir: string;
+}
+
+export interface LaunchResult {
+  started: boolean;
+  needs: NeedEmulator | null;
 }
 
 export interface IntakeReport {

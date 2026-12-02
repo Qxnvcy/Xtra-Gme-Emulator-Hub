@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Mutex, MutexGuard};
 
 use crate::db::Db;
@@ -17,6 +17,12 @@ pub struct AppState {
     pub installing: Mutex<HashSet<String>>,
     /// A cover-art lookup job is running.
     pub cover_job: AtomicBool,
+    /// The system-tray icon exists, so hiding the window is safe.
+    pub tray_ok: AtomicBool,
+    /// Games running that the hub window was hidden for.
+    pub hidden_for: AtomicUsize,
+    /// Title of the game that is running right now (only one at a time).
+    pub running: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -28,6 +34,9 @@ impl AppState {
             fell_back,
             installing: Mutex::new(HashSet::new()),
             cover_job: AtomicBool::new(false),
+            tray_ok: AtomicBool::new(false),
+            hidden_for: AtomicUsize::new(0),
+            running: Mutex::new(None),
         }
     }
 

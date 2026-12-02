@@ -1,10 +1,12 @@
 import { useMemo, type CSSProperties } from "react";
 import { formatPlaytime } from "../format";
 import { systemColor } from "../theme/prefs";
-import type { EmulatorInfo, Game } from "../types";
+import type { EmulatorInfo, Game, GameActions } from "../types";
 import Cover from "./Cover";
+import GameCard from "./GameCard";
 
 interface Props {
+  actions: GameActions;
   games: Game[];
   emulators: EmulatorInfo[];
   coverVersion: number;
@@ -23,6 +25,7 @@ const sysStyle = (id: string): CSSProperties =>
 
 /** The launcher screen the app opens on. */
 export default function HomeView({
+  actions,
   games,
   emulators,
   coverVersion,
@@ -43,7 +46,16 @@ export default function HomeView({
     [games],
   );
   const hero = played[0] ?? null;
-  const recent = played.slice(1, 7);
+  // Pinned games, in the order they were pinned.
+  const pinned = useMemo(
+    () =>
+      games
+        .filter((g) => g.pinnedAt !== null)
+        .sort((a, b) => (a.pinnedAt ?? 0) - (b.pinnedAt ?? 0)),
+    [games],
+  );
+  // Recently played, without repeating the hero or anything already pinned.
+  const recent = played.filter((g) => g.id !== hero?.id && g.pinnedAt === null).slice(0, 6);
   const installed = emulators.filter((e) => e.installed).length;
   const totalSeconds = games.reduce((n, g) => n + g.playSeconds, 0);
 
@@ -114,26 +126,14 @@ export default function HomeView({
           <h2>Recently played</h2>
           <div className="grid">
             {recent.map((g) => (
-              <div
+              <GameCard
                 key={g.id}
-                className="card"
-                data-sys={g.system}
-                style={sysStyle(g.system)}
-                onClick={() => onOpen(g.id)}
-              >
-                <div className="card-title">{g.title}</div>
-                <Cover game={g} version={coverVersion} />
-                <div className="card-sub">{g.systemName}</div>
-                <button
-                  className="primary"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onPlay(g.id);
-                  }}
-                >
-                  Play
-                </button>
-              </div>
+                game={g}
+                coverVersion={coverVersion}
+                actions={actions}
+                onOpen={onOpen}
+                onPlay={onPlay}
+              />
             ))}
           </div>
         </>
@@ -149,6 +149,24 @@ export default function HomeView({
         <button onClick={onRunSetup}>Set up emulators…</button>
         <button onClick={onGoCustomize}>Customize look</button>
       </div>
+
+      {pinned.length > 0 && (
+        <>
+          <h2>Pinned</h2>
+          <div className="grid">
+            {pinned.map((g) => (
+              <GameCard
+                key={g.id}
+                game={g}
+                coverVersion={coverVersion}
+                actions={actions}
+                onOpen={onOpen}
+                onPlay={onPlay}
+              />
+            ))}
+          </div>
+        </>
+      )}
     </>
   );
 }

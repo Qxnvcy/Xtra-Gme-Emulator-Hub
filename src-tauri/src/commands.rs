@@ -173,6 +173,32 @@ pub fn open_folder(state: State<'_, AppState>, kind: String) -> CmdResult<()> {
     Ok(())
 }
 
+/// Is there a Start-menu shortcut (so the app can be found by name in search)?
+#[tauri::command]
+pub fn get_start_menu() -> bool {
+    crate::shortcut::exists()
+}
+
+#[tauri::command]
+pub fn set_start_menu(on: bool) -> CmdResult<()> {
+    if on {
+        let exe = std::env::current_exe()?;
+        crate::shortcut::create(&exe)
+    } else {
+        crate::shortcut::remove()
+    }
+}
+
+#[tauri::command]
+pub fn get_close_on_launch(state: State<'_, AppState>) -> CmdResult<bool> {
+    state.db()?.flag(launcher::CLOSE_FLAG)
+}
+
+#[tauri::command]
+pub fn set_close_on_launch(state: State<'_, AppState>, on: bool) -> CmdResult<()> {
+    state.db()?.set_flag(launcher::CLOSE_FLAG, on)
+}
+
 const SETUP_FLAG: &str = "first_launch_setup_done";
 
 /// Has the first-launch setup box been completed or skipped?
@@ -214,7 +240,7 @@ pub async fn add_dropped(
     let hub = state.paths.clone();
     let sources: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
 
-    tauri::async_runtime::spawn_blocking(move || {
+    let report = tauri::async_runtime::spawn_blocking(move || {
         let mut progress = |name: &str, done: u64, total: u64| {
             let _ = app.emit(
                 "drop-progress",
@@ -224,7 +250,43 @@ pub async fn add_dropped(
         intake::add_to_games(&hub, &allowed, &sources, &mut progress)
     })
     .await
-    .map_err(|e| AppError::msg(format!("adding the files failed: {e}")))
+    .map_err(|e| AppError::msg(format!("adding the files failed: {e}")))?;
+
+    // A game the user removed from the library and then dropped in again is back.
+    state.db()?.unremove_paths(&report.touched)?;
+    Ok(report)
+}
+
+// ----------------------------------------------------- pin and remove ---
+
+/// Pin a game to the Home screen, or unpin it.
+#[tauri::command]
+pub fn set_game_pinned(state: State<'_, AppState>, game_id: i64, pinned: bool) -> CmdResult<()> {
+    state.db()?.set_pinned(game_id, pinned)
+}
+
+/// Remove a game from the library. Its file in the Games folder is not touched,
+/// and it can be restored from Settings.
+#[tauri::command]
+pub fn remove_game(state: State<'_, AppState>, game_id: i64) -> CmdResult<()> {
+    state.db()?.set_removed(game_id, true)
+}
+
+#[tauri::command]
+pub fn restore_game(state: State<'_, AppState>, game_id: i64) -> CmdResult<()> {
+    state.db()?.set_removed(game_id, false)
+}
+
+#[tauri::command]
+pub fn list_removed_games(state: State<'_, AppState>) -> CmdResult<Vec<GameView>> {
+    let games = state.db()?.list_removed_games()?;
+    Ok(games
+        .into_iter()
+        .map(|g| {
+            let system_name = systems::display_name(&g.system);
+            GameView { game: g, system_name }
+        })
+        .collect())
 }
 
 // ---------------------------------------------------------------- covers ---
@@ -595,7 +657,7 @@ pub fn set_system_default(
 // --------------------------------------------------------------- launch ---
 
 #[tauri::command]
-pub fn launch_game(app: AppHandle, game_id: i64) -> CmdResult<()> {
+pub fn launch_game(app: AppHandle, game_id: i64) -> CmdResult<launcher::LaunchResult> {
     launcher::launch(&app, game_id)
 }
 

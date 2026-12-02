@@ -30,6 +30,10 @@ pub struct Skipped {
 pub struct IntakeReport {
     pub copied: Vec<String>,
     pub skipped: Vec<Skipped>,
+    /// Full paths (inside Games) of everything copied or already there. Used to
+    /// bring back games the user had removed from the library and then re-added.
+    #[serde(skip)]
+    pub touched: Vec<String>,
 }
 
 impl IntakeReport {
@@ -248,6 +252,7 @@ pub fn add_to_games(
         let mut dest = games.join(&c.rel);
         if dest.exists() {
             if fs::metadata(&dest).map(|m| m.len()).ok() == Some(size) {
+                report.touched.push(dest.to_string_lossy().into_owned());
                 report.skip(name, "is already in your Games folder");
                 done += size;
                 continue;
@@ -255,7 +260,10 @@ pub fn add_to_games(
             dest = unique_name(&dest);
         }
         match copy_file(&c.src, &dest, &mut done, total, &name, progress) {
-            Ok(()) => report.copied.push(name),
+            Ok(()) => {
+                report.touched.push(dest.to_string_lossy().into_owned());
+                report.copied.push(name);
+            }
             Err(e) => {
                 let _ = fs::remove_file(&dest);
                 report.skip(name, format!("couldn't be copied ({e})"));
