@@ -4,6 +4,7 @@ import { systemColor } from "../theme/prefs";
 import type { EmulatorInfo, Game, GameActions } from "../types";
 import Cover from "./Cover";
 import GameCard from "./GameCard";
+import SortableGrid from "./SortableGrid";
 
 interface Props {
   actions: GameActions;
@@ -18,6 +19,8 @@ interface Props {
   onRunSetup: () => void;
   onGoLibrary: () => void;
   onGoCustomize: () => void;
+  onGoBug: () => void;
+  onReorderPinned: (ids: number[]) => void;
 }
 
 const sysStyle = (id: string): CSSProperties =>
@@ -37,6 +40,8 @@ export default function HomeView({
   onRunSetup,
   onGoLibrary,
   onGoCustomize,
+  onGoBug,
+  onReorderPinned,
 }: Props) {
   const played = useMemo(
     () =>
@@ -54,8 +59,6 @@ export default function HomeView({
         .sort((a, b) => (a.pinnedAt ?? 0) - (b.pinnedAt ?? 0)),
     [games],
   );
-  // Recently played, without repeating the hero or anything already pinned.
-  const recent = played.filter((g) => g.id !== hero?.id && g.pinnedAt === null).slice(0, 6);
   const installed = emulators.filter((e) => e.installed).length;
   const totalSeconds = games.reduce((n, g) => n + g.playSeconds, 0);
 
@@ -121,52 +124,37 @@ export default function HomeView({
         </div>
       </div>
 
-      {recent.length > 0 && (
-        <>
-          <h2>Recently played</h2>
-          <div className="grid">
-            {recent.map((g) => (
-              <GameCard
-                key={g.id}
-                game={g}
-                coverVersion={coverVersion}
-                actions={actions}
-                onOpen={onOpen}
-                onPlay={onPlay}
-              />
-            ))}
-          </div>
-        </>
-      )}
-
-      <h2>Quick actions</h2>
-      <div className="toolbar">
-        <button className="primary" onClick={onRefresh} disabled={refreshing}>
+      <div className="quickbar">
+        <span className="muted">Quick actions</span>
+        <button onClick={onRefresh} disabled={refreshing}>
           {refreshing ? "Refreshing…" : "Refresh library"}
         </button>
         <button onClick={onGoLibrary}>Browse library</button>
-        <button onClick={onOpenGames}>Open Games folder</button>
         <button onClick={onRunSetup}>Set up emulators…</button>
         <button onClick={onGoCustomize}>Customize look</button>
+        <button onClick={onGoBug}>Report a bug</button>
       </div>
 
       {pinned.length > 0 && (
         <>
           <h2>Pinned</h2>
-          <div className="grid">
-            {pinned.map((g) => (
+          <SortableGrid
+            items={pinned}
+            enabled={pinned.length > 1}
+            onReorder={onReorderPinned}
+            render={(g) => (
               <GameCard
-                key={g.id}
                 game={g}
                 coverVersion={coverVersion}
                 actions={actions}
                 onOpen={onOpen}
                 onPlay={onPlay}
               />
-            ))}
-          </div>
+            )}
+          />
         </>
       )}
+
     </>
   );
 }

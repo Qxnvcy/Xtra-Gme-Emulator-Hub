@@ -317,6 +317,18 @@ pub fn set_game_pinned(state: State<'_, AppState>, game_id: i64, pinned: bool) -
     state.db()?.set_pinned(game_id, pinned)
 }
 
+/// Save the order games were dragged into in the Library.
+#[tauri::command]
+pub fn set_library_order(state: State<'_, AppState>, ids: Vec<i64>) -> CmdResult<()> {
+    state.db()?.set_library_order(&ids)
+}
+
+/// Save the order pinned games were dragged into on Home.
+#[tauri::command]
+pub fn set_pinned_order(state: State<'_, AppState>, ids: Vec<i64>) -> CmdResult<()> {
+    state.db()?.set_pinned_order(&ids)
+}
+
 /// Remove a game from the library. Its file in the Games folder is not touched,
 /// and it can be restored from Settings.
 #[tauri::command]

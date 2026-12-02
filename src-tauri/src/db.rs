@@ -57,6 +57,10 @@ ALTER TABLE games ADD COLUMN removed INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE games ADD COLUMN pinned_at INTEGER;
 ";
 
+const SCHEMA_V6: &str = "
+ALTER TABLE games ADD COLUMN sort_order INTEGER;
+";
+
 pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -93,6 +97,23 @@ mod tests {
 
     fn found(path: &str, title: &str) -> NewGame {
         NewGame { path: path.to_string(), system: "gba".to_string(), title: title.to_string() }
+    }
+
+    #[test]
+    fn dragged_order_is_saved_and_new_games_go_last() {
+        let file = std::env::temp_dir().join(format!("xtra-gme-order-{}.sqlite3", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let mut db = Db::open(&file).unwrap();
+        let folder = db.add_folder("C:/Games").unwrap();
+        let games = vec![found("C:/Games/a.gba", "A"), found("C:/Games/b.gba", "B")];
+        db.apply_scan(folder.id, &games, true).unwrap();
+        let ids: Vec<i64> = db.list_games().unwrap().iter().map(|g| g.id).collect();
+        let (a, b) = (ids[0], ids[1]);
+        db.set_library_order(&[b, a]).unwrap();
+        let after: Vec<i64> = db.list_games().unwrap().iter().map(|g| g.id).collect();
+        assert_eq!(after, vec![b, a]);
+        drop(db);
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]
@@ -232,7 +253,42 @@ impl Db {
                 "BEGIN; {SCHEMA_V5} PRAGMA user_version = 5; COMMIT;"
             ))?;
         }
+        if version < 6 {
+            conn.execute_batch(&format!(
+                "BEGIN; {SCHEMA_V6} PRAGMA user_version = 6; COMMIT;"
+            ))?;
+        }
         Ok(Db { conn })
+    }
+
+    // ---- order -------------------------------------------------------------
+
+    /// Save the library order the user dragged games into. Games not in `ids`
+    /// (for example newly found ones) keep falling after them, by title.
+    pub fn set_library_order(&mut self, ids: &[i64]) -> AppResult<()> {
+        let tx = self.conn.transaction()?;
+        for (i, id) in ids.iter().enumerate() {
+            tx.execute(
+                "UPDATE games SET sort_order = ?2 WHERE id = ?1",
+                params![id, i as i64 + 1],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Save the order of the pinned games on Home. New pins get a timestamp,
+    /// which is always larger than these positions, so they land at the end.
+    pub fn set_pinned_order(&mut self, ids: &[i64]) -> AppResult<()> {
+        let tx = self.conn.transaction()?;
+        for (i, id) in ids.iter().enumerate() {
+            tx.execute(
+                "UPDATE games SET pinned_at = ?2 WHERE id = ?1 AND pinned_at IS NOT NULL",
+                params![id, i as i64 + 1],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     // ---- pin / remove -----------------------------------------------------
@@ -588,7 +644,8 @@ impl Db {
 
     pub fn list_games(&self) -> AppResult<Vec<Game>> {
         let sql = format!(
-            "SELECT {GAME_COLS} FROM games WHERE removed = 0 ORDER BY title COLLATE NOCASE"
+            "SELECT {GAME_COLS} FROM games WHERE removed = 0
+             ORDER BY sort_order IS NULL, sort_order, title COLLATE NOCASE"
         );
         let mut st = self.conn.prepare(&sql)?;
         let rows = st.query_map([], row_to_game)?;

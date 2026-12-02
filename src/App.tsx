@@ -287,6 +287,19 @@ export default function App() {
     [refresh, showError],
   );
 
+  // Save a drag-and-drop order, then reload so every screen agrees.
+  const saveOrder = useCallback(
+    async (saving: Promise<void>) => {
+      try {
+        await saving;
+      } catch (err) {
+        showError(String(err));
+      }
+      await refresh();
+    },
+    [refresh, showError],
+  );
+
   const gameActions: GameActions = {
     hasCustomCover: (id) => coverInfo[id]?.source === "custom",
     onChangeIcon: (g) => void changeIcon(g),
@@ -531,6 +544,8 @@ export default function App() {
             onRunSetup={() => setShowSetup(true)}
             onGoLibrary={() => setTab("library")}
             onGoCustomize={() => setTab("customize")}
+            onGoBug={() => setTab("bug")}
+            onReorderPinned={(ids) => void saveOrder(api.setPinnedOrder(ids))}
           />
         )}
         {tab === "library" && (
@@ -544,6 +559,7 @@ export default function App() {
             coverVersion={coverVersion}
             coversAuto={coversAuto}
             onAnswerCovers={(on) => void answerCovers(on)}
+            onReorder={(ids) => void saveOrder(api.setLibraryOrder(ids))}
           />
         )}
         {tab === "emulators" && (

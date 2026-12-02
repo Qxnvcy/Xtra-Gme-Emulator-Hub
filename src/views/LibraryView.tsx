@@ -2,6 +2,7 @@ import { useMemo, useState, type CSSProperties } from "react";
 import type { Game, GameActions } from "../types";
 import { systemColor } from "../theme/prefs";
 import GameCard from "./GameCard";
+import SortableGrid from "./SortableGrid";
 
 const sysStyle = (id: string): CSSProperties =>
   ({ "--sys": systemColor(id) }) as CSSProperties;
@@ -17,6 +18,7 @@ interface Props {
   coversAuto: boolean | null;
   onAnswerCovers: (on: boolean) => void;
   actions: GameActions;
+  onReorder: (ids: number[]) => void;
 }
 
 export default function LibraryView({
@@ -29,6 +31,7 @@ export default function LibraryView({
   coversAuto,
   onAnswerCovers,
   actions,
+  onReorder,
 }: Props) {
   const [system, setSystem] = useState<string>("all");
   const [query, setQuery] = useState("");
@@ -47,6 +50,9 @@ export default function LibraryView({
         g.title.toLowerCase().includes(q),
     );
   }, [games, system, query]);
+
+  // Rearranging only makes sense when every game is on screen.
+  const canSort = system === "all" && query.trim() === "";
 
   if (games.length === 0) {
     return (
@@ -113,10 +119,15 @@ export default function LibraryView({
         ))}
       </div>
 
-      <div className="grid">
-        {shown.map((g) => (
+      {canSort && shown.length > 1 && (
+        <p className="muted">Drag a game to rearrange your library.</p>
+      )}
+      <SortableGrid
+        items={shown}
+        enabled={canSort}
+        onReorder={onReorder}
+        render={(g) => (
           <GameCard
-            key={g.id}
             game={g}
             coverVersion={coverVersion}
             actions={actions}
@@ -124,8 +135,8 @@ export default function LibraryView({
             onPlay={onPlay}
             showPlaytime
           />
-        ))}
-      </div>
+        )}
+      />
       {shown.length === 0 && <p className="muted">No games match.</p>}
     </>
   );

@@ -103,6 +103,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::add_dropped,
             commands::set_game_pinned,
+            commands::set_library_order,
+            commands::set_pinned_order,
             commands::remove_game,
             commands::restore_game,
             commands::list_removed_games,

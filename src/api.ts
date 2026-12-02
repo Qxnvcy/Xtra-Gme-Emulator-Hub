@@ -18,6 +18,8 @@ import type {
 export const api = {
   setGamePinned: (gameId: number, pinned: boolean) =>
     invoke<void>("set_game_pinned", { gameId, pinned }),
+  setLibraryOrder: (ids: number[]) => invoke<void>("set_library_order", { ids }),
+  setPinnedOrder: (ids: number[]) => invoke<void>("set_pinned_order", { ids }),
   removeGame: (gameId: number) => invoke<void>("remove_game", { gameId }),
   restoreGame: (gameId: number) => invoke<void>("restore_game", { gameId }),
   listRemovedGames: () => invoke<Game[]>("list_removed_games"),

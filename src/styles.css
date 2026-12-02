@@ -474,3 +474,29 @@ button.kebab:hover, button.kebab[aria-expanded="true"] { color: var(--text); bor
 .bugform textarea {
   background: var(--panel-2); color: var(--text); border: var(--bw) solid var(--border); border-radius: var(--r);
 }
+
+/* Home: quick actions sit inside the hero card, under the game info */
+.hero-info .quick { margin-top: 16px; }
+.hero-info .quick .toolbar { margin-top: 6px; }
+
+
+/* Home: stats, quick actions strip, and drag-to-rearrange */
+.quickbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px;
+  padding: 10px 12px; background: var(--panel); border: var(--bw) solid var(--border); border-radius: var(--r-lg);
+}
+.quickbar .muted { margin-right: 4px; }
+.sortable { display: flex; flex-direction: column; min-width: 0; }
+.sortable > .card { flex: 1; }
+.sortable.can-drag > .card { cursor: grab; }
+.sortable.dragging { position: relative; }
+.sortable.dragging > * { visibility: hidden; }
+.sortable.dragging::after {
+  content: ""; position: absolute; inset: 0; border: 2px dashed var(--accent, #7cc4ff);
+  border-radius: var(--r-lg, 12px); background: color-mix(in srgb, var(--accent, #7cc4ff) 12%, transparent);
+}
+.drag-ghost {
+  position: fixed; z-index: 1000; pointer-events: none; margin: 0;
+  transform: rotate(2deg) scale(1.04); opacity: .92; box-shadow: 0 14px 36px rgba(0,0,0,.55);
+}
+body.reordering, body.reordering * { cursor: grabbing !important; user-select: none; }
