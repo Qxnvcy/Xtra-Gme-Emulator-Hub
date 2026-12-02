@@ -199,7 +199,9 @@ pub fn set_close_on_launch(state: State<'_, AppState>, on: bool) -> CmdResult<()
     state.db()?.set_flag(launcher::CLOSE_FLAG, on)
 }
 
-const SETUP_FLAG: &str = "first_launch_setup_done";
+/// "Don't show the emulator picker at startup." (A new name from the old
+/// one-time flag, so everyone sees the picker again until they tick it.)
+const SETUP_FLAG: &str = "hide_emulator_picker";
 
 /// Has the first-launch setup box been completed or skipped?
 #[tauri::command]

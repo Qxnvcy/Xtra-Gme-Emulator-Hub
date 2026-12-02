@@ -2,29 +2,9 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "../api";
 import { formatBytes } from "../format";
+import { MAKER_ORDER, makerOf } from "../makers";
 import { systemColor } from "../theme/prefs";
 import type { EmulatorInfo, InstallProgress } from "../types";
-
-const MAKER: Record<string, string> = {
-  nes: "Nintendo",
-  snes: "Nintendo",
-  gb: "Nintendo",
-  gbc: "Nintendo",
-  gba: "Nintendo",
-  n64: "Nintendo",
-  nds: "Nintendo",
-  "3ds": "Nintendo",
-  gamecube: "Nintendo",
-  wii: "Nintendo",
-  ps1: "Sony",
-  ps2: "Sony",
-  ps3: "Sony",
-  psp: "Sony",
-  genesis: "Sega",
-  mastersystem: "Sega",
-  xbox: "Microsoft",
-};
-const MAKER_ORDER = ["Nintendo", "Sony", "Sega", "Microsoft", "Other"];
 
 interface ConsoleEntry {
   id: string;
@@ -45,6 +25,7 @@ interface Props {
 
 export default function SetupDialog({ emulators, onFinished, onChanged, onOpenGames }: Props) {
   const [step, setStep] = useState<Step>("pick");
+  const [dontShow, setDontShow] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [choice, setChoice] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<Record<string, Status>>({});
@@ -71,7 +52,7 @@ export default function SetupDialog({ emulators, onFinished, onChanged, onOpenGa
         const c = map.get(s) ?? {
           id: s,
           name: e.systemNames[i] ?? s,
-          maker: MAKER[s] ?? "Other",
+          maker: makerOf(s),
           options: [],
         };
         c.options.push(e);
@@ -132,9 +113,14 @@ export default function SetupDialog({ emulators, onFinished, onChanged, onOpenGa
     setStep("done");
   };
 
+  const installedNames = emulators.filter((e) => e.installed).map((e) => e.name);
+  const allSelected = consoles.length > 0 && consoles.every((c) => selected.has(c.id));
+  const toggleAll = () =>
+    setSelected(allSelected ? new Set() : new Set(consoles.map((c) => c.id)));
+
   const finish = async () => {
     try {
-      await api.setSetupDone(true);
+      await api.setSetupDone(dontShow);
     } finally {
       onFinished();
     }
@@ -155,67 +141,99 @@ export default function SetupDialog({ emulators, onFinished, onChanged, onOpenGa
 
   return (
     <div className="overlay">
-      <div className="dialog">
+      <div className={`dialog${step === "pick" ? " wide" : ""}`}>
         {step === "pick" && (
           <>
-            <h2>Welcome to Xtra-Gme</h2>
-            <p className="muted">
-              Which consoles do you play? Tick them and Xtra-Gme will set up the
-              emulators for you. You can skip this and do it later from Settings.
-            </p>
-            {MAKER_ORDER.map((maker) => {
-              const list = consoles
-                .filter((c) => c.maker === maker)
-                .sort((a, b) => a.name.localeCompare(b.name));
-              if (list.length === 0) return null;
-              return (
-                <div key={maker}>
-                  <div className="grp">{maker.toUpperCase()}</div>
-                  <div className="cgrid">
-                    {list.map((c) => (
-                      <label
-                        key={c.id}
-                        className={`copt ${selected.has(c.id) ? "on" : ""}`}
-                        data-sys={c.id}
-                        style={{ "--sys": systemColor(c.id) } as CSSProperties}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selected.has(c.id)}
-                          onChange={() => toggle(c.id)}
-                        />
-                        <span>{c.name}</span>
-                        {c.options.length > 1 ? (
-                          <select
-                            className="mini"
-                            value={emulatorFor(c).id}
-                            onClick={(e) => e.preventDefault()}
-                            onChange={(e) =>
-                              setChoice((ch) => ({ ...ch, [c.id]: e.target.value }))
-                            }
-                          >
-                            {c.options.map((o) => (
-                              <option key={o.id} value={o.id}>
-                                {o.name}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span className="emu">{c.options[0].name}</span>
-                        )}
-                      </label>
-                    ))}
-                  </div>
+            <div className="dlg-head">
+              <div>
+                <h2>Set up your emulators</h2>
+                <div className="muted">
+                  Tick the consoles you play and Xtra-Gme sets up the emulators for
+                  you. You can also do this later from the Emulators tab.
                 </div>
-              );
-            })}
-            <div className="actions" style={{ justifyContent: "space-between" }}>
-              <span className="muted">
-                {plan.length === 0
-                  ? "Nothing selected yet"
-                  : `${plan.length} emulator${plan.length === 1 ? "" : "s"} selected` +
-                    (totalBytes > 0 ? ` · about ${formatBytes(totalBytes)} to download` : "")}
-              </span>
+              </div>
+              <button onClick={toggleAll}>{allSelected ? "Deselect all" : "Select all"}</button>
+            </div>
+            <div className="dlg-body">
+              {MAKER_ORDER.map((maker) => {
+                const list = consoles
+                  .filter((c) => c.maker === maker)
+                  .sort((a, b) => a.name.localeCompare(b.name));
+                if (list.length === 0) return null;
+                return (
+                  <div key={maker}>
+                    <div className="grp">{maker.toUpperCase()}</div>
+                    <div className="etiles">
+                      {list.map((c) => {
+                        const emu = emulatorFor(c);
+                        const on = selected.has(c.id);
+                        return (
+                          <label
+                            key={c.id}
+                            className={`etile pick ${on ? "on" : ""}`}
+                            data-sys={c.id}
+                            style={{ "--sys": systemColor(c.id) } as CSSProperties}
+                          >
+                            <input
+                              type="checkbox"
+                              className="hid"
+                              checked={on}
+                              onChange={() => toggle(c.id)}
+                            />
+                            <span className="tick" aria-hidden="true">✓</span>
+                            <div className="etile-head">
+                              <span className="etile-name">{c.name}</span>
+                              {emu.installed && <span className="badge ok">Installed</span>}
+                            </div>
+                            <div className="etile-sub">
+                              {c.options.length > 1 ? (
+                                <select
+                                  value={emu.id}
+                                  onClick={(e) => e.preventDefault()}
+                                  onChange={(e) =>
+                                    setChoice((ch) => ({ ...ch, [c.id]: e.target.value }))
+                                  }
+                                >
+                                  {c.options.map((o) => (
+                                    <option key={o.id} value={o.id}>
+                                      {o.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <span>{emu.name}</span>
+                              )}
+                              <span>{emu.version}</span>
+                              {!emu.installed && emu.downloadSize ? (
+                                <span>· {formatBytes(emu.downloadSize)}</span>
+                              ) : null}
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="dlg-foot">
+              <div>
+                <div className="muted">
+                  {plan.length === 0
+                    ? "Nothing selected yet"
+                    : `${plan.length} emulator${plan.length === 1 ? "" : "s"} selected` +
+                      (totalBytes > 0 ? ` · about ${formatBytes(totalBytes)} to download` : "")}
+                  {installedNames.length > 0 && ` · ${installedNames.length} already installed`}
+                </div>
+                <label className="muted">
+                  <input
+                    type="checkbox"
+                    checked={dontShow}
+                    onChange={(e) => setDontShow(e.target.checked)}
+                  />
+                  Don't show this again
+                </label>
+              </div>
               <span style={{ display: "flex", gap: 8 }}>
                 <button onClick={() => void finish()}>Skip for now</button>
                 <button

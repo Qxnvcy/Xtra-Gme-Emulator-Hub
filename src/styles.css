@@ -148,6 +148,46 @@ pre.log {
 .copt select.mini { margin-left: auto; padding: 1px 4px; font-size: 11px; }
 .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 
+/* Emulator tiles: shared by the first-launch picker and the Emulators tab */
+.etiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.etile {
+  position: relative; display: flex; flex-direction: column; gap: 6px; min-height: 92px;
+  background: var(--panel-2); border: var(--bw) solid var(--border); border-radius: var(--r-lg);
+  padding: 12px; font-size: 13px;
+}
+.etile.pick { cursor: pointer; padding-right: 40px; }
+.etile.pick:hover { border-color: var(--accent); }
+.etile.pick.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel-2)); }
+.etile .tick {
+  position: absolute; top: 12px; right: 12px; width: 20px; height: 20px; border-radius: 50%;
+  border: 2px solid var(--border); display: flex; align-items: center; justify-content: center;
+  font-size: 12px; line-height: 1; color: transparent;
+}
+.etile.on .tick { background: var(--accent); border-color: var(--accent); color: var(--on-primary, #fff); }
+.etile input.hid { position: absolute; opacity: 0; pointer-events: none; }
+.etile-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.etile-name { font-weight: 600; font-size: 14px; }
+.etile .badge { margin-left: 0; }
+.etile-sub { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.etile-sub select { padding: 1px 4px; font-size: 12px; }
+.etile-path { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.etile-foot { margin-top: auto; display: flex; gap: 6px; flex-wrap: wrap; padding-top: 6px; }
+.etile-foot button { padding: 4px 12px; font-size: 12px; }
+.etile-warn { color: var(--warn); font-size: 12px; }
+[data-console-colors="on"] .etile[data-sys] { border-left: 4px solid var(--sys); }
+
+/* The picker: a scrolling list with a footer that stays put */
+.dialog.wide { width: min(940px, 100%); display: flex; flex-direction: column; padding: 0; overflow: hidden; height: min(680px, 90vh); }
+.dlg-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 20px 12px; }
+.dlg-head h2 { margin: 0 0 4px; }
+.dlg-body { flex: 1; overflow: auto; padding: 0 20px 12px; }
+.dlg-body .grp:first-child { margin-top: 4px; }
+.dlg-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 20px; border-top: var(--bw) solid var(--border);
+}
+.dlg-foot label { display: flex; gap: 6px; align-items: center; }
+
 /* Three-dots menu on game cards */
 .card { position: relative; }
 .card .card-title { padding-right: 30px; }

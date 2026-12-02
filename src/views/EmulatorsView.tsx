@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import { formatBytes } from "../format";
+import { MAKER_ORDER, makerOf } from "../makers";
 import type {
   EmulatorInfo,
   HubFolderKind,
@@ -155,94 +156,80 @@ export default function EmulatorsView({
         <button onClick={onChanged}>Refresh</button>
       </div>
       <p className="muted">
-        Install downloads the emulator from its official release, checks it
-        against a pinned SHA-256, and unpacks it into its own folder inside the
-        Emulators folder. You can also copy an emulator's files into its folder
-        yourself so the executable sits directly inside it.
+        Installs come from each emulator's official release and are checked against a
+        pinned SHA-256 before anything is unpacked. Each emulator gets its own folder.
       </p>
 
-      {emulators.map((e) => {
-        const working = busy[e.id] === true;
+      {MAKER_ORDER.map((maker) => {
+        const list = emulators.filter((e) => makerOf(e.systems[0] ?? "") === maker);
+        if (list.length === 0) return null;
         return (
-          <div key={e.id} className="row">
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <h3>
-                {e.name} <span className="muted">{e.version}</span>
-                <span className={`badge ${e.installed ? "ok" : "warn"}`}>
-                  {e.installed
-                    ? e.manual
-                      ? "Installed (manual)"
-                      : "Installed"
-                    : "Not installed"}
-                </span>
-                {e.updateAvailable && (
-                  <span className="badge warn">
-                    Update available (have {e.installedVersion})
-                  </span>
-                )}
-                <span className="badge">{e.builtin ? "Built-in" : "Custom"}</span>
-                {e.unverifiedSource && (
-                  <span className="badge bad">Unverified source</span>
-                )}
-              </h3>
-              <div className="muted">Systems: {e.systemNames.join(", ")}</div>
-              <div className="muted">
-                Folder: <code>{e.installDir}</code> (expects <code>{e.exe}</code>)
-              </div>
-              {e.missingRequirements.length > 0 && (
-                <div className="muted" style={{ color: "var(--warn)" }}>
-                  Missing required files:
-                  {e.missingRequirements.map((p) => (
-                    <div key={p}>
-                      <code>{p}</code>
+          <div key={maker}>
+            <div className="grp">{maker.toUpperCase()}</div>
+            <div className="etiles">
+              {list.map((e) => {
+                const working = busy[e.id] === true;
+                return (
+                  <div key={e.id} className="etile">
+                    <div className="etile-head">
+                      <span className="etile-name">{e.name}</span>
+                      <span className="muted">{e.version}</span>
+                      <span className={`badge ${e.installed ? "ok" : "warn"}`}>
+                        {e.installed ? (e.manual ? "Installed (manual)" : "Installed") : "Not installed"}
+                      </span>
+                      {e.updateAvailable && <span className="badge warn">Update available</span>}
+                      {!e.builtin && <span className="badge">Custom</span>}
+                      {e.unverifiedSource && <span className="badge bad">Unverified</span>}
                     </div>
-                  ))}
-                </div>
-              )}
-              {working && (
-                <div style={{ marginTop: 8 }}>
-                  <progress
-                    style={{ width: "100%" }}
-                    value={progress[e.id]?.stage === "downloading" ? progress[e.id].done : undefined}
-                    max={progress[e.id]?.total || undefined}
-                  />
-                  <div className="muted">{progressText(progress[e.id])}</div>
-                </div>
-              )}
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {e.hasSource && !e.installed && (
-                <button
-                  className="primary"
-                  disabled={working}
-                  onClick={() => clickInstall(e)}
-                >
-                  Install
-                </button>
-              )}
-              {e.updateAvailable && (
-                <button
-                  className="primary"
-                  disabled={working}
-                  onClick={() => clickInstall(e)}
-                >
-                  Update
-                </button>
-              )}
-              {e.installed && (
-                <button
-                  className="danger"
-                  disabled={working}
-                  onClick={() => setConfirmUninstall(e)}
-                >
-                  Uninstall
-                </button>
-              )}
-              {!e.builtin && (
-                <button className="danger" onClick={() => void removeManifest(e.id)}>
-                  Remove manifest
-                </button>
-              )}
+                    <div className="etile-sub">{e.systemNames.join(", ")}</div>
+                    <div className="etile-path" title={`${e.installDir} (expects ${e.exe})`}>
+                      {e.installDir}
+                    </div>
+                    {e.missingRequirements.length > 0 && (
+                      <div className="etile-warn">
+                        Missing files:
+                        {e.missingRequirements.map((p) => (
+                          <div key={p}>
+                            <code>{p}</code>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {working && (
+                      <div>
+                        <progress
+                          style={{ width: "100%" }}
+                          value={progress[e.id]?.stage === "downloading" ? progress[e.id].done : undefined}
+                          max={progress[e.id]?.total || undefined}
+                        />
+                        <div className="muted">{progressText(progress[e.id])}</div>
+                      </div>
+                    )}
+                    <div className="etile-foot">
+                      {e.hasSource && !e.installed && (
+                        <button className="primary" disabled={working} onClick={() => clickInstall(e)}>
+                          Install{e.downloadSize ? ` · ${formatBytes(e.downloadSize)}` : ""}
+                        </button>
+                      )}
+                      {e.updateAvailable && (
+                        <button className="primary" disabled={working} onClick={() => clickInstall(e)}>
+                          Update
+                        </button>
+                      )}
+                      {e.installed && (
+                        <button className="danger" disabled={working} onClick={() => setConfirmUninstall(e)}>
+                          Uninstall
+                        </button>
+                      )}
+                      {!e.builtin && (
+                        <button className="danger" onClick={() => void removeManifest(e.id)}>
+                          Remove manifest
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         );
