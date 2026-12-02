@@ -659,8 +659,13 @@ pub fn set_system_default(
 // --------------------------------------------------------------- launch ---
 
 #[tauri::command]
-pub fn launch_game(app: AppHandle, game_id: i64) -> CmdResult<launcher::LaunchResult> {
-    launcher::launch(&app, game_id)
+pub fn launch_game(
+    app: AppHandle,
+    game_id: i64,
+    emulator: Option<String>,
+    remember: Option<bool>,
+) -> CmdResult<launcher::LaunchResult> {
+    launcher::launch(&app, game_id, emulator, remember.unwrap_or(false))
 }
 
 /// Last 64 KB of the game's log, for the game detail screen.

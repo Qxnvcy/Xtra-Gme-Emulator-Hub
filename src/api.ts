@@ -64,6 +64,7 @@ export const api = {
     invoke<Record<string, string>>("get_system_defaults"),
   setSystemDefault: (system: string, emulatorId: string | null) =>
     invoke<void>("set_system_default", { system, emulatorId }),
-  launchGame: (gameId: number) => invoke<LaunchResult>("launch_game", { gameId }),
+  launchGame: (gameId: number, emulator?: string, remember?: boolean) =>
+    invoke<LaunchResult>("launch_game", { gameId, emulator: emulator ?? null, remember: remember ?? false }),
   readGameLog: (gameId: number) => invoke<string>("read_game_log", { gameId }),
 };

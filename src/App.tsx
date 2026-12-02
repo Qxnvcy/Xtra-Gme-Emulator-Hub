@@ -12,10 +12,12 @@ import type {
   GameActions,
   GameExited,
   HubFolderKind,
+  ChooseEmulator,
   NeedEmulator,
   Notice,
   RomFolder,
 } from "./types";
+import ChooseEmulatorDialog from "./views/ChooseEmulatorDialog";
 import InstallPrompt from "./views/InstallPrompt";
 import CoversSection from "./views/CoversSection";
 import HomeView from "./views/HomeView";
@@ -53,6 +55,7 @@ export default function App() {
   const [games, setGames] = useState<Game[]>([]);
   const [removed, setRemoved] = useState<Game[]>([]);
   const [confirmRemove, setConfirmRemove] = useState<Game | null>(null);
+  const [pickEmu, setPickEmu] = useState<{ game: Game; choose: ChooseEmulator } | null>(null);
   const [needEmu, setNeedEmu] = useState<{ game: Game; need: NeedEmulator } | null>(null);
   const [emulators, setEmulators] = useState<EmulatorInfo[]>([]);
   const [folders, setFolders] = useState<RomFolder[]>([]);
@@ -406,13 +409,16 @@ export default function App() {
   }, [refresh, showError, showInfo]);
 
   const play = useCallback(
-    async (gameId: number) => {
+    async (gameId: number, emulator?: string, remember?: boolean) => {
       try {
-        const result = await api.launchGame(gameId);
+        const result = await api.launchGame(gameId, emulator, remember);
+        const game = games.find((g) => g.id === gameId);
         if (result.needs) {
           // The emulator isn't installed: ask whether to download it.
-          const game = games.find((g) => g.id === gameId);
           if (game) setNeedEmu({ game, need: result.needs });
+        } else if (result.choose) {
+          // Several emulators can run it: let the user decide.
+          if (game) setPickEmu({ game, choose: result.choose });
         } else {
           showInfo("Launching…");
         }
@@ -536,6 +542,19 @@ export default function App() {
       <DropOverlay hovering={hovering} adding={adding} />
 
       {loading.show && <LoadingScreen step={loading.step} onFinished={finishLoading} />}
+
+      {pickEmu && (
+        <ChooseEmulatorDialog
+          game={pickEmu.game}
+          choose={pickEmu.choose}
+          onClose={() => setPickEmu(null)}
+          onPick={(id, remember) => {
+            const gameId = pickEmu.game.id;
+            setPickEmu(null);
+            void play(gameId, id, remember);
+          }}
+        />
+      )}
 
       {needEmu && (
         <InstallPrompt

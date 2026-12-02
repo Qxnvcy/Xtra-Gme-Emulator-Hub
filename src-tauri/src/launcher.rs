@@ -136,6 +136,75 @@ pub struct NeedEmulator {
 pub struct LaunchResult {
     pub started: bool,
     pub needs: Option<NeedEmulator>,
+    /// Several installed emulators can run this game and none was chosen yet.
+    pub choose: Option<ChooseEmulator>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmulatorChoice {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub recommended: bool,
+    pub reason: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChooseEmulator {
+    pub system: String,
+    pub system_name: String,
+    pub options: Vec<EmulatorChoice>,
+}
+
+/// If more than one installed emulator can run this game and the user hasn't
+/// picked one (per game or per system), list them with a recommendation: the
+/// bundled, hash-verified ones first, then the rest in registry order.
+fn choices(
+    reg: &Registry,
+    game: &Game,
+    defaults: &BTreeMap<String, String>,
+) -> Option<ChooseEmulator> {
+    if game.emulator_override.is_some() || defaults.contains_key(&game.system) {
+        return None;
+    }
+    let mut found: Vec<(&Manifest, bool, bool)> = reg
+        .emulators_for(&game.system)
+        .into_iter()
+        .filter(|m| reg.is_installed(m))
+        .map(|m| {
+            let bundled = reg
+                .get(&m.id)
+                .map_or(false, |e| matches!(e.origin, crate::registry::Origin::Bundled));
+            let verified = m.source.as_ref().map_or(false, |s| s.sha256.is_some());
+            (m, bundled, verified)
+        })
+        .collect();
+    if found.len() < 2 {
+        return None;
+    }
+    found.sort_by_key(|(_, bundled, verified)| (!*bundled, !*verified));
+    let options = found
+        .iter()
+        .enumerate()
+        .map(|(i, (m, bundled, verified))| EmulatorChoice {
+            id: m.id.clone(),
+            name: m.name.clone(),
+            version: m.version.clone(),
+            recommended: i == 0,
+            reason: match (bundled, verified) {
+                (true, true) => "Ships with Xtra-Gme and its download is checked".to_string(),
+                (true, false) => "Ships with Xtra-Gme".to_string(),
+                _ => "Added by you".to_string(),
+            },
+        })
+        .collect();
+    Some(ChooseEmulator {
+        system: game.system.clone(),
+        system_name: systems::display_name(&game.system),
+        options,
+    })
 }
 
 /// If the emulator this game would use isn't installed, say which one to offer.
@@ -182,10 +251,15 @@ fn already_running(title: &str) -> AppError {
     ))
 }
 
-pub fn launch(app: &AppHandle, game_id: i64) -> AppResult<LaunchResult> {
+pub fn launch(
+    app: &AppHandle,
+    game_id: i64,
+    emulator: Option<String>,
+    remember: bool,
+) -> AppResult<LaunchResult> {
     let state = app.state::<AppState>();
 
-    let (game, defaults) = {
+    let (mut game, defaults) = {
         let db = state.db()?;
         let game = db
             .get_game(game_id)?
@@ -205,12 +279,45 @@ pub fn launch(app: &AppHandle, game_id: i64) -> AppResult<LaunchResult> {
         )));
     }
 
+    // The user picked an emulator for this launch (and maybe for the whole system).
+    let picked = emulator.is_some();
+    if let Some(id) = emulator {
+        {
+            let reg = state.registry()?;
+            let m = &reg
+                .get(&id)
+                .ok_or_else(|| AppError::msg(format!("unknown emulator '{id}'")))?
+                .manifest;
+            if !m.systems.contains(&game.system) {
+                return Err(AppError::msg(format!(
+                    "{} does not support {}",
+                    m.name,
+                    systems::display_name(&game.system)
+                )));
+            }
+        }
+        if remember {
+            state.db()?.set_system_default(&game.system, Some(&id))?;
+        }
+        game.emulator_override = Some(id);
+    }
+
     // No emulator installed for this game: don't fail, let the UI offer to download it.
     if let Some(need) = {
         let reg = state.registry()?;
         missing_emulator(&reg, &game, &defaults)
     } {
-        return Ok(LaunchResult { started: false, needs: Some(need) });
+        return Ok(LaunchResult { started: false, needs: Some(need), choose: None });
+    }
+
+    // Several installed emulators and no choice yet: let the user decide.
+    if !picked {
+        if let Some(choose) = {
+            let reg = state.registry()?;
+            choices(&reg, &game, &defaults)
+        } {
+            return Ok(LaunchResult { started: false, needs: None, choose: Some(choose) });
+        }
     }
 
     let (manifest, exe, install_dir, missing) = {
@@ -322,5 +429,5 @@ pub fn launch(app: &AppHandle, game_id: i64) -> AppResult<LaunchResult> {
         let _ = app2.emit("game-exited", GameExited { game_id, exit_code, seconds });
     });
 
-    Ok(LaunchResult { started: true, needs: None })
+    Ok(LaunchResult { started: true, needs: None, choose: None })
 }

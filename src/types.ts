@@ -130,9 +130,25 @@ export interface NeedEmulator {
   installDir: string;
 }
 
+export interface EmulatorChoice {
+  id: string;
+  name: string;
+  version: string;
+  recommended: boolean;
+  reason: string;
+}
+
+/** Several installed emulators can run this game; the user decides. */
+export interface ChooseEmulator {
+  system: string;
+  systemName: string;
+  options: EmulatorChoice[];
+}
+
 export interface LaunchResult {
   started: boolean;
   needs: NeedEmulator | null;
+  choose: ChooseEmulator | null;
 }
 
 export interface IntakeReport {
