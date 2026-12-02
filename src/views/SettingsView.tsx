@@ -31,12 +31,14 @@ export default function SettingsView({
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [closeHub, setCloseHub] = useState(false);
+  const [checkUpdates, setCheckUpdates] = useState(true);
 
   const [startMenu, setStartMenu] = useState(false);
 
   useEffect(() => {
     api.getCloseOnLaunch().then(setCloseHub).catch(() => undefined);
     api.getStartMenu().then(setStartMenu).catch(() => undefined);
+    api.getUpdateCheck().then(setCheckUpdates).catch(() => undefined);
   }, []);
 
   const changeStartMenu = async (on: boolean) => {
@@ -50,6 +52,16 @@ export default function SettingsView({
       );
     } catch (err) {
       setStartMenu(!on);
+      onError(String(err));
+    }
+  };
+
+  const changeCheckUpdates = async (on: boolean) => {
+    setCheckUpdates(on);
+    try {
+      await api.setUpdateCheck(on);
+    } catch (err) {
+      setCheckUpdates(!on);
       onError(String(err));
     }
   };
@@ -144,6 +156,24 @@ export default function SettingsView({
             you can type "Xtra-Gme" in Start to open it. If you move the hub
             folder, the shortcut fixes itself the next time you open the hub.
             Unticking removes it.
+          </span>
+        </span>
+      </label>
+
+      <h2>Updates</h2>
+      <label className="switchrow">
+        <input
+          type="checkbox"
+          checked={checkUpdates}
+          onChange={(e) => void changeCheckUpdates(e.target.checked)}
+        />
+        <span>
+          <strong>Look for emulator updates when the app starts</strong>
+          <br />
+          <span className="muted">
+            Asks GitHub whether the emulators you installed from there have a
+            newer release. Only the public release pages are contacted; nothing
+            about you or your games is sent.
           </span>
         </span>
       </label>

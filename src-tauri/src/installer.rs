@@ -32,6 +32,10 @@ pub struct Marker {
     pub sha256: String,
     pub url: String,
     pub installed_at: i64,
+    /// Installed from an upstream release the hub found itself (not the
+    /// version in the hub's manifest).
+    #[serde(default)]
+    pub dynamic: bool,
 }
 
 pub fn read_marker(install_dir: &Path) -> Option<Marker> {
@@ -44,6 +48,15 @@ fn write_marker(install_dir: &Path, marker: &Marker) -> AppResult<()> {
         install_dir.join(MARKER_FILE),
         serde_json::to_string_pretty(marker)?,
     )?;
+    Ok(())
+}
+
+/// Remember that this install came from an upstream release found at runtime.
+pub fn mark_dynamic(install_dir: &Path) -> AppResult<()> {
+    if let Some(mut m) = read_marker(install_dir) {
+        m.dynamic = true;
+        write_marker(install_dir, &m)?;
+    }
     Ok(())
 }
 
@@ -260,6 +273,7 @@ fn install_inner(
             sha256: sha256.clone(),
             url: src.url.clone(),
             installed_at: now(),
+            dynamic: false,
         },
     )?;
     Ok(sha256)

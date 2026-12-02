@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AppInfo,
   CoverInfo,
   EmulatorInfo,
   Game,
@@ -43,11 +44,23 @@ export const api = {
   hubInfo: () => invoke<HubInfo>("hub_info"),
   openEmulatorFolder: (id: string) => invoke<void>("open_emulator_folder", { id }),
   openEmulatorPage: (id: string) => invoke<void>("open_emulator_page", { id }),
+  checkEmulatorUpdates: () => invoke<number>("check_emulator_updates"),
+  openReleasePage: (id: string) => invoke<void>("open_release_page", { id }),
+  getUpdateCheck: () => invoke<boolean>("get_update_check"),
+  setUpdateCheck: (on: boolean) => invoke<void>("set_update_check", { on }),
+  getAppInfo: () => invoke<AppInfo>("get_app_info"),
+  openBugReport: (title: string, body: string) =>
+    invoke<void>("open_bug_report", { title, body }),
+  openIssuesPage: () => invoke<void>("open_issues_page"),
   openFolder: (kind: HubFolderKind) => invoke<void>("open_folder", { kind }),
   listGames: () => invoke<Game[]>("list_games"),
   listEmulators: () => invoke<EmulatorInfo[]>("list_emulators"),
-  installEmulator: (id: string, allowUnverified: boolean) =>
-    invoke<InstallResult>("install_emulator", { id, allowUnverified }),
+  installEmulator: (id: string, allowUnverified: boolean, upstream?: boolean) =>
+    invoke<InstallResult>("install_emulator", {
+      id,
+      allowUnverified,
+      upstream: upstream ?? false,
+    }),
   uninstallEmulator: (id: string) =>
     invoke<void>("uninstall_emulator", { id }),
   previewManifest: (path: string) =>

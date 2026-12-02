@@ -14,6 +14,7 @@ mod scanner;
 mod shortcut;
 mod state;
 mod systems;
+mod updates;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -121,6 +122,13 @@ pub fn run() {
             commands::get_close_on_launch,
             commands::set_close_on_launch,
             commands::open_emulator_folder,
+            commands::check_emulator_updates,
+            commands::open_release_page,
+            commands::get_update_check,
+            commands::set_update_check,
+            commands::get_app_info,
+            commands::open_bug_report,
+            commands::open_issues_page,
             commands::open_emulator_page,
             commands::get_setup_done,
             commands::set_setup_done,

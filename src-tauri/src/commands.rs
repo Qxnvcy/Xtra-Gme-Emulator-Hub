@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{Manager, AppHandle, Emitter, State};
 
 use crate::db::{Game, RomFolder};
 use crate::error::AppError;
@@ -35,6 +35,11 @@ pub struct EmulatorInfo {
     pub notes: Option<String>,
     /// Official page for emulators that can't be downloaded directly.
     pub homepage: Option<String>,
+    /// A newer release exists upstream than the one the hub installs.
+    pub upstream_version: Option<String>,
+    pub upstream_url: Option<String>,
+    /// The newer release can be installed from here (a checked download).
+    pub upstream_installable: bool,
     /// The manifest has a download address, so the app can install it.
     pub has_source: bool,
     /// A download source is declared but has no pinned SHA-256.
@@ -97,10 +102,13 @@ fn info(reg: &Registry, e: &Entry) -> EmulatorInfo {
         download_size: m.source.as_ref().and_then(|s| s.size),
         notes: m.notes.clone(),
         homepage: m.homepage.clone(),
+        upstream_version: None,
+        upstream_url: None,
+        upstream_installable: false,
         has_source: m.source.is_some(),
         installed_version: marker.as_ref().map(|k| k.version.clone()),
         update_available: m.source.is_some()
-            && marker.as_ref().map_or(false, |k| k.version != m.version),
+            && marker.as_ref().map_or(false, |k| k.version != m.version && !k.dynamic),
         manual: installed && marker.is_none(),
         id: m.id.clone(),
         name: m.name.clone(),
@@ -478,7 +486,153 @@ pub fn set_ui_prefs(state: State<'_, AppState>, json: String) -> CmdResult<()> {
 #[tauri::command]
 pub fn list_emulators(state: State<'_, AppState>) -> CmdResult<Vec<EmulatorInfo>> {
     let reg = state.registry()?;
-    Ok(reg.entries().iter().map(|e| info(&reg, e)).collect())
+    let up = state
+        .upstream
+        .lock()
+        .map_err(|_| AppError::msg("internal error: update lock poisoned"))?;
+    Ok(reg
+        .entries()
+        .iter()
+        .map(|e| {
+            let mut i = info(&reg, e);
+            if i.installed {
+                if let Some(u) = up.get(&e.manifest.id) {
+                    i.upstream_version = Some(u.tag.clone());
+                    i.upstream_url = Some(u.url.clone());
+                    i.upstream_installable = u.asset.is_some();
+                }
+            }
+            i
+        })
+        .collect())
+}
+
+// ------------------------------------------------------- updates & support ---
+
+/// Setting: look for newer emulator releases when the app starts (on unless
+/// switched off).
+const UPDATE_OFF_FLAG: &str = "update_check_off";
+
+#[tauri::command]
+pub fn get_update_check(state: State<'_, AppState>) -> CmdResult<bool> {
+    Ok(!state.db()?.flag(UPDATE_OFF_FLAG)?)
+}
+
+#[tauri::command]
+pub fn set_update_check(state: State<'_, AppState>, on: bool) -> CmdResult<()> {
+    state.db()?.set_flag(UPDATE_OFF_FLAG, !on)
+}
+
+/// Ask GitHub whether installed emulators have newer releases. Returns how
+/// many do; the details show up in `list_emulators`.
+#[tauri::command]
+pub async fn check_emulator_updates(app: AppHandle) -> CmdResult<usize> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        crate::updates::check_all(&state)
+    })
+    .await
+    .map_err(|e| AppError::msg(format!("update check failed: {e}")))?
+}
+
+/// Open the release page of a newer upstream release (a github.com address
+/// that came from GitHub's own answer, never from the UI).
+#[tauri::command]
+pub fn open_release_page(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    let url = state
+        .upstream
+        .lock()
+        .map_err(|_| AppError::msg("internal error: update lock poisoned"))?
+        .get(&id)
+        .map(|u| u.url.clone())
+        .ok_or_else(|| AppError::msg("no newer release is known for that emulator"))?;
+    open_https(&url, "https://github.com/")
+}
+
+fn open_https(url: &str, must_start_with: &str) -> CmdResult<()> {
+    if !url.starts_with(must_start_with) {
+        return Err(AppError::msg("refusing to open that address"));
+    }
+    std::process::Command::new("explorer.exe")
+        .arg(url)
+        .spawn()
+        .map_err(|e| AppError::msg(format!("could not open the browser: {e}")))?;
+    Ok(())
+}
+
+const ISSUES_BASE: &str = "https://github.com/Qxnvcy/Xtra-Gme-Emulator-Hub/issues";
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub version: String,
+    pub os: String,
+}
+
+/// Version and Windows version, for bug reports. Runs off the UI thread and
+/// is remembered, because asking Windows can be slow.
+#[tauri::command]
+pub async fn get_app_info() -> AppInfo {
+    tauri::async_runtime::spawn_blocking(|| {
+        static CACHE: std::sync::OnceLock<AppInfo> = std::sync::OnceLock::new();
+        CACHE
+            .get_or_init(|| {
+                let mut os = String::from("Windows");
+                let mut cmd = std::process::Command::new("cmd");
+                cmd.args(["/C", "ver"]);
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+                }
+                if let Ok(out) = cmd.output() {
+                    let t = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if !t.is_empty() && t.len() < 100 {
+                        os = t;
+                    }
+                }
+                AppInfo {
+                    version: env!("CARGO_PKG_VERSION").to_string(),
+                    os: format!("{os} ({})", std::env::consts::ARCH),
+                }
+            })
+            .clone()
+    })
+    .await
+    .unwrap_or_else(|_| AppInfo {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        os: "Windows".to_string(),
+    })
+}
+
+fn percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 3);
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// Open GitHub's "new issue" page with the title and text filled in. The user
+/// reads it and presses submit on GitHub themselves.
+#[tauri::command]
+pub fn open_bug_report(title: String, body: String) -> CmdResult<()> {
+    let title: String = title.chars().take(200).collect();
+    let body: String = body.chars().take(5000).collect();
+    let url = format!(
+        "{ISSUES_BASE}/new?title={}&body={}",
+        percent_encode(&title),
+        percent_encode(&body)
+    );
+    open_https(&url, ISSUES_BASE)
+}
+
+#[tauri::command]
+pub fn open_issues_page() -> CmdResult<()> {
+    open_https(ISSUES_BASE, ISSUES_BASE)
 }
 
 /// Download and install (or update) an emulator from its manifest. Runs on a
@@ -489,14 +643,42 @@ pub async fn install_emulator(
     state: State<'_, AppState>,
     id: String,
     allow_unverified: bool,
+    upstream: Option<bool>,
 ) -> CmdResult<InstallResult> {
-    let manifest = {
+    let mut manifest = {
         let reg = state.registry()?;
         reg.get(&id)
             .ok_or_else(|| AppError::msg(format!("unknown emulator '{id}'")))?
             .manifest
             .clone()
     };
+    // "Update to the newer upstream release": swap in the download that was
+    // found (and its SHA-256 from GitHub) for the one in the manifest.
+    let from_upstream = upstream.unwrap_or(false);
+    if from_upstream {
+        let up = state
+            .upstream
+            .lock()
+            .map_err(|_| AppError::msg("internal error: update lock poisoned"))?
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| AppError::msg("no newer release is known for that emulator"))?;
+        let pin = up
+            .asset
+            .ok_or_else(|| AppError::msg("that release can't be installed automatically"))?;
+        let archive = manifest
+            .source
+            .as_ref()
+            .map(|s| s.archive.clone())
+            .ok_or_else(|| AppError::msg("this emulator has no download"))?;
+        manifest.version = up.tag.chars().take(40).collect();
+        manifest.source = Some(crate::manifest::Source {
+            url: pin.url,
+            archive,
+            sha256: Some(pin.sha256),
+            size: Some(pin.size),
+        });
+    }
     let paths = state.paths.clone();
 
     {
@@ -529,7 +711,11 @@ pub async fn install_emulator(
                 },
             );
         };
-        installer::install(&paths, &manifest, allow_unverified, &mut progress)
+        let out = installer::install(&paths, &manifest, allow_unverified, &mut progress)?;
+        if from_upstream {
+            installer::mark_dynamic(&paths.emulator_dir(&manifest.id))?;
+        }
+        Ok::<_, AppError>(out)
     })
     .await;
 
@@ -537,6 +723,11 @@ pub async fn install_emulator(
         busy.remove(&id);
     }
     let outcome = joined.map_err(|e| AppError::msg(format!("install task failed: {e}")))??;
+    if from_upstream {
+        if let Ok(mut up) = state.upstream.lock() {
+            up.remove(&id);
+        }
+    }
 
     let reg = state.registry()?;
     let entry = reg

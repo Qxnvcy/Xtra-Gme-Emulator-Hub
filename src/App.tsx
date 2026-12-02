@@ -28,6 +28,8 @@ import LibraryView from "./views/LibraryView";
 import GameDialog from "./views/GameDialog";
 import EmulatorsView from "./views/EmulatorsView";
 import SettingsView from "./views/SettingsView";
+import BugReportView from "./views/BugReportView";
+import UpdatesDialog from "./views/UpdatesDialog";
 import SetupDialog from "./views/SetupDialog";
 import CustomizeView from "./views/CustomizeView";
 import LoadingScreen, { LOADING_STEPS } from "./views/LoadingScreen";
@@ -39,7 +41,7 @@ import {
   type UiPrefs,
 } from "./theme/prefs";
 
-type Tab = "home" | "library" | "emulators" | "settings" | "customize";
+type Tab = "home" | "library" | "emulators" | "settings" | "customize" | "bug";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "home", label: "Home" },
@@ -47,6 +49,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "emulators", label: "Emulators" },
   { id: "settings", label: "Settings" },
   { id: "customize", label: "Customization" },
+  { id: "bug", label: "Report a bug" },
 ];
 
 export default function App() {
@@ -63,6 +66,7 @@ export default function App() {
   const [openGameId, setOpenGameId] = useState<number | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [showSetup, setShowSetup] = useState(false);
+  const [updateItems, setUpdateItems] = useState<EmulatorInfo[] | null>(null);
   const [prefs, setPrefs] = useState<UiPrefs>(DEFAULT_PREFS);
   // The loading screen starts visible so the app never flashes half-built;
   // it hides itself right away if the user has turned it off.
@@ -353,6 +357,52 @@ export default function App() {
     };
   }, []);
 
+  // Look for newer emulator releases (if the user hasn't turned that off) and
+  // show the "Update now" box when something needs attention. Releases the hub
+  // can't install yet are only mentioned once per version.
+  const checkForUpdates = useCallback(async () => {
+    try {
+      if (!(await api.getUpdateCheck())) return;
+      await api.checkEmulatorUpdates();
+      const list = await api.listEmulators();
+      setEmulators(list);
+      let seen: string[] = [];
+      try {
+        seen = JSON.parse(localStorage.getItem("xg-updates-seen") ?? "[]");
+      } catch {
+        seen = [];
+      }
+      const items = list.filter(
+        (e) =>
+          e.installed &&
+          ((e.updateAvailable && e.hasSource) ||
+            e.upstreamInstallable ||
+            (e.upstreamVersion && !seen.includes(`${e.id}:${e.upstreamVersion}`))),
+      );
+      if (items.length > 0) setUpdateItems(items);
+    } catch (err) {
+      console.error("update check failed", err);
+    }
+  }, []);
+
+  const closeUpdates = useCallback(() => {
+    setUpdateItems((items) => {
+      if (items) {
+        let seen: string[] = [];
+        try {
+          seen = JSON.parse(localStorage.getItem("xg-updates-seen") ?? "[]");
+        } catch {
+          seen = [];
+        }
+        for (const e of items) {
+          if (e.upstreamVersion) seen.push(`${e.id}:${e.upstreamVersion}`);
+        }
+        localStorage.setItem("xg-updates-seen", JSON.stringify(seen.slice(-200)));
+      }
+      return null;
+    });
+  }, []);
+
   // On startup: show what we have, tell the user if the hub couldn't be
   // created next to the exe, then scan the built-in Games folder.
   useEffect(() => {
@@ -371,13 +421,14 @@ export default function App() {
         await refresh();
         advance(3);
         void api.startCoverJob();
+        void checkForUpdates();
       } catch (err) {
         showError(String(err));
       } finally {
         advance(LOADING_STEPS);
       }
     })();
-  }, [refresh, showError, advance]);
+  }, [refresh, showError, advance, checkForUpdates]);
 
   const openFolder = useCallback(
     async (kind: HubFolderKind) => {
@@ -518,6 +569,7 @@ export default function App() {
             onInfo={showInfo}
           />
         )}
+        {tab === "bug" && <BugReportView onError={showError} onInfo={showInfo} />}
         {tab === "customize" && (
           <CustomizeView
             prefs={prefs}
@@ -542,6 +594,19 @@ export default function App() {
       <DropOverlay hovering={hovering} adding={adding} />
 
       {loading.show && <LoadingScreen step={loading.step} onFinished={finishLoading} />}
+
+      {updateItems && (
+        <UpdatesDialog
+          items={updateItems}
+          onClose={closeUpdates}
+          onDone={() => {
+            closeUpdates();
+            showInfo("Emulators updated.");
+            void refresh();
+          }}
+          onError={showError}
+        />
+      )}
 
       {pickEmu && (
         <ChooseEmulatorDialog

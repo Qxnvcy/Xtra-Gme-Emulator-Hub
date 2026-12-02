@@ -51,6 +51,11 @@ export interface EmulatorInfo {
   downloadSize: number | null;
   notes: string | null;
   homepage: string | null;
+  /** A newer release exists upstream than the one the hub installs. */
+  upstreamVersion: string | null;
+  upstreamUrl: string | null;
+  /** The newer release can be downloaded and checked by the hub itself. */
+  upstreamInstallable: boolean;
   hasSource: boolean;
   unverifiedSource: boolean;
   installedVersion: string | null;
@@ -182,4 +187,9 @@ export interface CoverJobEvent {
 export interface Notice {
   kind: "info" | "error";
   text: string;
+}
+
+export interface AppInfo {
+  version: string;
+  os: string;
 }

@@ -43,6 +43,24 @@ export default function EmulatorsView({
   const [confirmInstall, setConfirmInstall] = useState<EmulatorInfo | null>(null);
   const [trusted, setTrusted] = useState(false);
   const [query, setQuery] = useState("");
+  const [checking, setChecking] = useState(false);
+
+  const checkNow = async () => {
+    setChecking(true);
+    try {
+      const n = await api.checkEmulatorUpdates();
+      onChanged();
+      onInfo(
+        n > 0
+          ? `${n} emulator${n === 1 ? " has" : "s have"} a newer release.`
+          : "No newer releases found.",
+      );
+    } catch (err) {
+      onError(String(err));
+    } finally {
+      setChecking(false);
+    }
+  };
   const [confirmUninstall, setConfirmUninstall] = useState<EmulatorInfo | null>(null);
 
   useEffect(() => {
@@ -54,10 +72,10 @@ export default function EmulatorsView({
     };
   }, []);
 
-  const doInstall = async (e: EmulatorInfo, allowUnverified: boolean) => {
+  const doInstall = async (e: EmulatorInfo, allowUnverified: boolean, upstream = false) => {
     setBusy((b) => ({ ...b, [e.id]: true }));
     try {
-      const r = await api.installEmulator(e.id, allowUnverified);
+      const r = await api.installEmulator(e.id, allowUnverified, upstream);
       onInfo(
         r.verified
           ? `${r.emulator.name} installed. The download matched its pinned SHA-256.`
@@ -155,6 +173,13 @@ export default function EmulatorsView({
         </button>
         <button onClick={() => void pickManifest()}>Import manifest…</button>
         <button onClick={onChanged}>Refresh</button>
+        <button
+          disabled={checking}
+          onClick={() => void checkNow()}
+          title="Ask GitHub whether newer releases of your installed emulators exist"
+        >
+          {checking ? "Checking…" : "Check for updates"}
+        </button>
       </div>
       <p className="muted">
         Installs come from each emulator's official release and are checked against a
@@ -197,6 +222,11 @@ export default function EmulatorsView({
                         {e.installed ? (e.manual ? "Installed (manual)" : "Installed") : "Not installed"}
                       </span>
                       {e.updateAvailable && <span className="badge warn">Update available</span>}
+                      {e.upstreamVersion && !e.updateAvailable && (
+                        <span className="badge warn" title={`Latest release: ${e.upstreamVersion}`}>
+                          Newer release
+                        </span>
+                      )}
                       {!e.builtin && <span className="badge">Custom</span>}
                       {e.unverifiedSource && <span className="badge bad">Unverified</span>}
                     </div>
@@ -241,6 +271,22 @@ export default function EmulatorsView({
                             Open its folder
                           </button>
                         </>
+                      )}
+                      {e.installed && e.upstreamVersion && !e.updateAvailable && e.upstreamInstallable && (
+                        <button
+                          className="primary"
+                          disabled={working}
+                          onClick={() => void doInstall(e, false, true)}
+                        >
+                          Update to {e.upstreamVersion}
+                        </button>
+                      )}
+                      {e.installed && e.upstreamVersion && !e.updateAvailable && !e.upstreamInstallable && e.upstreamUrl && (
+                        <button
+                          onClick={() => void api.openReleasePage(e.id).catch((err) => onError(String(err)))}
+                        >
+                          View {e.upstreamVersion}
+                        </button>
                       )}
                       {e.hasSource && !e.installed && (
                         <button className="primary" disabled={working} onClick={() => clickInstall(e)}>

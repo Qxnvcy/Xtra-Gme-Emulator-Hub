@@ -463,3 +463,14 @@ button.kebab:hover, button.kebab[aria-expanded="true"] { color: var(--text); bor
 .emu-search { width: 100%; max-width: 520px; margin: 4px 0 10px; padding: 8px 12px; }
 .etile.hit { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
 .etile.dim { opacity: .35; }
+
+
+/* Report a bug */
+.bugform { display: grid; gap: 12px; max-width: 640px; }
+.bugform label { display: grid; gap: 4px; }
+.bugform input[type="text"], .bugform textarea { width: 100%; padding: 8px 10px; font: inherit; }
+.bugform .switchrow { display: flex; }
+.bugform textarea { resize: vertical; }
+.bugform textarea {
+  background: var(--panel-2); color: var(--text); border: var(--bw) solid var(--border); border-radius: var(--r);
+}

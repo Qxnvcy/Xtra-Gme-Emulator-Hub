@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Mutex, MutexGuard};
 
@@ -23,6 +23,8 @@ pub struct AppState {
     pub hidden_for: AtomicUsize,
     /// Title of the game that is running right now (only one at a time).
     pub running: Mutex<Option<String>>,
+    /// Emulators with a newer upstream release than the hub installs (by id).
+    pub upstream: Mutex<BTreeMap<String, crate::updates::Upstream>>,
 }
 
 impl AppState {
@@ -37,6 +39,7 @@ impl AppState {
             tray_ok: AtomicBool::new(false),
             hidden_for: AtomicUsize::new(0),
             running: Mutex::new(None),
+            upstream: Mutex::new(BTreeMap::new()),
         }
     }
 
