@@ -43,6 +43,14 @@ Xtra-Gme-Emulator-Hub\
 Requires the WebView2 runtime (included with Windows 11). You can move the whole
 folder; your library and play time come with it.
 
+## Adding games
+
+Drag game files (or a folder of them) onto the window. A drop indicator appears, and
+the files are copied into the `Games` folder and added to your library. Disc images
+that come as a `.cue` sheet bring their `.bin` files along. Anything that isn't a game
+file type is skipped, and the message tells you why. You can also just put files in
+the `Games` folder yourself and press **Refresh**.
+
 ## Adding an emulator manually
 
 1. Open the **Emulators** tab and click **Open Emulators folder**.

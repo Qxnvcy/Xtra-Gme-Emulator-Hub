@@ -1,5 +1,5 @@
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use std::time::{Duration, Instant};
 
@@ -10,7 +10,7 @@ use crate::db::{Game, RomFolder};
 use crate::error::AppError;
 use crate::registry::{Entry, ManifestPreview, Origin, Registry};
 use crate::state::AppState;
-use crate::{covers, installer, launcher, scanner, systems};
+use crate::{covers, installer, intake, launcher, scanner, systems};
 
 type CmdResult<T> = Result<T, AppError>;
 
@@ -184,6 +184,47 @@ pub fn get_setup_done(state: State<'_, AppState>) -> CmdResult<bool> {
 #[tauri::command]
 pub fn set_setup_done(state: State<'_, AppState>, done: bool) -> CmdResult<()> {
     state.db()?.set_flag(SETUP_FLAG, done)
+}
+
+// ------------------------------------------------------- drag and drop ---
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DropProgress {
+    name: String,
+    done: u64,
+    total: u64,
+}
+
+/// Copy files/folders dropped on the window into the Games folder. Runs on a
+/// worker thread and reports progress through `drop-progress` events.
+#[tauri::command]
+pub async fn add_dropped(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+) -> CmdResult<intake::IntakeReport> {
+    if paths.is_empty() {
+        return Err(AppError::msg("nothing was dropped"));
+    }
+    if paths.len() > 500 {
+        return Err(AppError::msg("too many items were dropped at once"));
+    }
+    let allowed: BTreeSet<String> = state.registry()?.extension_map().keys().cloned().collect();
+    let hub = state.paths.clone();
+    let sources: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut progress = |name: &str, done: u64, total: u64| {
+            let _ = app.emit(
+                "drop-progress",
+                DropProgress { name: name.to_string(), done, total },
+            );
+        };
+        intake::add_to_games(&hub, &allowed, &sources, &mut progress)
+    })
+    .await
+    .map_err(|e| AppError::msg(format!("adding the files failed: {e}")))
 }
 
 // ---------------------------------------------------------------- covers ---

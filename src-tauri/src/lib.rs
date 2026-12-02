@@ -5,6 +5,7 @@ mod detect;
 mod error;
 mod extract;
 mod installer;
+mod intake;
 mod launcher;
 mod manifest;
 mod paths;
@@ -36,6 +37,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::add_dropped,
             commands::get_cover,
             commands::list_cover_info,
             commands::set_custom_cover,

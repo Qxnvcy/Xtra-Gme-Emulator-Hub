@@ -1,4 +1,24 @@
-import type { ScanReport } from "./types";
+import type { IntakeReport, Notice, ScanReport } from "./types";
+
+/** What to tell the user after files were dropped on the window. */
+export function summarizeDrop(r: IntakeReport): Notice {
+  const n = r.copied.length;
+  const why = r.skipped
+    .slice(0, 3)
+    .map((s) => `${s.name} ${s.reason}`)
+    .join("; ");
+  const more = r.skipped.length > 3 ? `; and ${r.skipped.length - 3} more` : "";
+  if (n === 0) {
+    return {
+      kind: "error",
+      text: `Nothing was added. ${why || "No game files were found."}${more}`,
+    };
+  }
+  const added = `Added ${n} file${n === 1 ? "" : "s"} to your Games folder.`;
+  return r.skipped.length === 0
+    ? { kind: "info", text: added }
+    : { kind: "info", text: `${added} Skipped ${r.skipped.length}: ${why}${more}.` };
+}
 
 /** One-line summary of a library scan, for the notice bar. */
 export function summarizeScan(reports: ScanReport[]): string {

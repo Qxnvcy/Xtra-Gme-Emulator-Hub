@@ -6,6 +6,7 @@ import type {
   HubFolderKind,
   HubInfo,
   InstallResult,
+  IntakeReport,
   ManifestPreview,
   RomFolder,
   ScanReport,
@@ -13,6 +14,7 @@ import type {
 
 // One typed wrapper per Tauri command. Errors arrive as plain strings.
 export const api = {
+  addDropped: (paths: string[]) => invoke<IntakeReport>("add_dropped", { paths }),
   getCover: (gameId: number) => invoke<string | null>("get_cover", { gameId }),
   listCoverInfo: () => invoke<CoverInfo[]>("list_cover_info"),
   setCustomCover: (gameId: number, path: string) =>

@@ -106,6 +106,17 @@ export interface GameExited {
   seconds: number;
 }
 
+export interface IntakeReport {
+  copied: string[];
+  skipped: { name: string; reason: string }[];
+}
+
+export interface DropProgress {
+  name: string;
+  done: number;
+  total: number;
+}
+
 export interface CoverInfo {
   gameId: number;
   /** "custom" = your own image, "auto" = downloaded, "none" = no cover. */

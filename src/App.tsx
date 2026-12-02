@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./api";
 import type {
   CoverInfo,
   CoverJobEvent,
+  DropProgress,
   EmulatorInfo,
   Game,
   GameExited,
@@ -13,7 +15,8 @@ import type {
 } from "./types";
 import CoversSection from "./views/CoversSection";
 import HomeView from "./views/HomeView";
-import { summarizeScan } from "./format";
+import { summarizeDrop, summarizeScan } from "./format";
+import DropOverlay from "./views/DropOverlay";
 import { invalidateCover } from "./views/Cover";
 import LibraryView from "./views/LibraryView";
 import GameDialog from "./views/GameDialog";
@@ -65,6 +68,9 @@ export default function App() {
   const [coverVersion, setCoverVersion] = useState(0);
   const [coverInfo, setCoverInfo] = useState<Record<number, CoverInfo>>({});
   const [coverJob, setCoverJob] = useState<CoverJobEvent | null>(null);
+  // Drag and drop: how many items are hovering over the window, and copy progress.
+  const [hovering, setHovering] = useState<number | null>(null);
+  const [adding, setAdding] = useState<DropProgress | null>(null);
 
   const showError = useCallback(
     (text: string) => setNotice({ kind: "error", text }),
@@ -179,6 +185,68 @@ export default function App() {
       setRefreshing(false);
     }
   }, [refresh, showError, showInfo]);
+
+  // Files dropped on the window are copied into the Games folder, then the
+  // library is refreshed so they show up straight away.
+  const handleDrop = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0) return;
+      setAdding({ name: "", done: 0, total: 0 });
+      try {
+        const report = await api.addDropped(paths);
+        setAdding(null);
+        if (report.copied.length > 0) {
+          await api.rescan();
+          await refresh();
+          void api.startCoverJob();
+        }
+        setNotice(summarizeDrop(report));
+      } catch (err) {
+        setAdding(null);
+        showError(String(err));
+      }
+    },
+    [refresh, showError],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    // Drag and drop is a convenience: if it can't start, the rest of the app
+    // must still work.
+    try {
+      getCurrentWebview()
+        .onDragDropEvent((ev) => {
+          const p = ev.payload;
+          if (p.type === "enter") setHovering(p.paths.length);
+          else if (p.type === "leave") setHovering(null);
+          else if (p.type === "drop") {
+            setHovering(null);
+            void handleDrop(p.paths);
+          }
+        })
+        .then((u) => {
+          if (cancelled) u();
+          else unlisten = u;
+        })
+        .catch(() => undefined);
+    } catch {
+      /* no drag and drop in this environment */
+    }
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [handleDrop]);
+
+  useEffect(() => {
+    const u = listen<DropProgress>("drop-progress", (ev) => {
+      setAdding((cur) => (cur ? ev.payload : cur));
+    });
+    return () => {
+      void u.then((f) => f());
+    };
+  }, []);
 
   // On startup: show what we have, tell the user if the hub couldn't be
   // created next to the exe, then scan the built-in Games folder.
@@ -352,6 +420,8 @@ export default function App() {
           </CustomizeView>
         )}
       </main>
+
+      <DropOverlay hovering={hovering} adding={adding} />
 
       {loading.show && <LoadingScreen step={loading.step} onFinished={finishLoading} />}
 
