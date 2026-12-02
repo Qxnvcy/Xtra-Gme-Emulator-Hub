@@ -58,7 +58,13 @@ export default function Cover({ game, version, small, large }: Props) {
 
   const cls = `cover${small ? " small" : ""}${large ? " large" : ""}`;
   if (src) {
-    return <img className={cls} src={src} alt="" loading="lazy" draggable={false} />;
+    // The whole image is always visible and centered. Any leftover space is
+    // filled with a blurred, dimmed copy of the same picture.
+    return (
+      <div className={`${cls} frame`} style={{ "--bg": `url("${src}")` } as CSSProperties}>
+        <img src={src} alt="" loading="lazy" draggable={false} />
+      </div>
+    );
   }
   const style = { "--sys": systemColor(game.system) } as CSSProperties;
   return (
