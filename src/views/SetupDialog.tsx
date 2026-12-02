@@ -113,10 +113,12 @@ export default function SetupDialog({ emulators, onFinished, onChanged, onOpenGa
     setStep("done");
   };
 
-  const installedNames = emulators.filter((e) => e.installed).map((e) => e.name);
-  const allSelected = consoles.length > 0 && consoles.every((c) => selected.has(c.id));
+  const isDone = (c: ConsoleEntry) => c.options.some((o) => o.installed);
+  const todo = consoles.filter((c) => !isDone(c));
+  const done = consoles.filter(isDone);
+  const allSelected = todo.length > 0 && todo.every((c) => selected.has(c.id));
   const toggleAll = () =>
-    setSelected(allSelected ? new Set() : new Set(consoles.map((c) => c.id)));
+    setSelected(allSelected ? new Set() : new Set(todo.map((c) => c.id)));
 
   const finish = async () => {
     try {
@@ -152,11 +154,11 @@ export default function SetupDialog({ emulators, onFinished, onChanged, onOpenGa
                   you. You can also do this later from the Emulators tab.
                 </div>
               </div>
-              <button onClick={toggleAll}>{allSelected ? "Deselect all" : "Select all"}</button>
+              <button onClick={toggleAll} disabled={todo.length === 0}>{allSelected ? "Deselect all" : "Select all"}</button>
             </div>
             <div className="dlg-body">
               {MAKER_ORDER.map((maker) => {
-                const list = consoles
+                const list = todo
                   .filter((c) => c.maker === maker)
                   .sort((a, b) => a.name.localeCompare(b.name));
                 if (list.length === 0) return null;
@@ -215,15 +217,40 @@ export default function SetupDialog({ emulators, onFinished, onChanged, onOpenGa
                   </div>
                 );
               })}
+              {done.length > 0 && (
+                <div>
+                  <div className="grp">ALREADY INSTALLED</div>
+                  <div className="etiles">
+                    {done
+                      .sort((a, b) => a.name.localeCompare(b.name))
+                      .map((c) => {
+                        const emu = c.options.find((o) => o.installed) ?? c.options[0];
+                        return (
+                          <div key={c.id} className="etile off" aria-disabled="true">
+                            <div className="etile-head">
+                              <span className="etile-name">{c.name}</span>
+                              <span className="badge ok">Installed</span>
+                            </div>
+                            <div className="etile-sub">
+                              <span>{emu.name}</span>
+                              <span>{emu.version}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
             </div>
             <div className="dlg-foot">
               <div>
                 <div className="muted">
                   {plan.length === 0
-                    ? "Nothing selected yet"
+                    ? todo.length === 0
+                      ? "Everything is already installed"
+                      : "Nothing selected yet"
                     : `${plan.length} emulator${plan.length === 1 ? "" : "s"} selected` +
                       (totalBytes > 0 ? ` · about ${formatBytes(totalBytes)} to download` : "")}
-                  {installedNames.length > 0 && ` · ${installedNames.length} already installed`}
                 </div>
                 <label className="muted">
                   <input
@@ -271,13 +298,15 @@ export default function SetupDialog({ emulators, onFinished, onChanged, onOpenGa
                     </div>
                   )}
                 </div>
-                <span className={`badge ${p.emu.installed ? "ok" : ""}`}>
-                  {p.emu.installed
-                    ? "Already installed"
-                    : p.emu.downloadSize
-                      ? formatBytes(p.emu.downloadSize)
-                      : "Download"}
-                </span>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+                  <span className={`badge ${p.emu.installed ? "ok" : ""}`}>
+                    {p.emu.installed
+                      ? "Already installed"
+                      : p.emu.downloadSize
+                        ? formatBytes(p.emu.downloadSize)
+                        : "Download"}
+                  </span>
+                </div>
               </div>
             ))}
             <p className="muted">

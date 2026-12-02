@@ -455,3 +455,6 @@ button.kebab:hover, button.kebab[aria-expanded="true"] { color: var(--text); bor
 [data-crt="on"][data-theme="dreamcast"] .tile { box-shadow: 0 0 16px rgba(120, 180, 255, .2); }
 [data-crt="on"][data-theme="dreamcast"] .nav { box-shadow: 0 2px 18px rgba(120, 180, 255, .25); }
 [data-crt="on"][data-theme="dreamcast"] .boot .logo { text-shadow: 0 0 14px rgba(150, 200, 255, .8); }
+
+/* Already installed: shown, but can't be picked */
+.etile.off { opacity: .55; cursor: not-allowed; min-height: 0; }
