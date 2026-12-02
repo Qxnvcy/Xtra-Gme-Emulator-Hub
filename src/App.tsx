@@ -31,6 +31,8 @@ import SettingsView from "./views/SettingsView";
 import BugReportView from "./views/BugReportView";
 import UpdatesDialog from "./views/UpdatesDialog";
 import SetupDialog from "./views/SetupDialog";
+import DownloadsButton from "./views/DownloadsButton";
+import { startDownloadTracking } from "./downloads";
 import CustomizeView from "./views/CustomizeView";
 import LoadingScreen, { LOADING_STEPS } from "./views/LoadingScreen";
 import {
@@ -109,6 +111,10 @@ export default function App() {
     void api.getCoversAuto().then(setCoversAuto).catch(() => undefined);
     void refreshCoverInfo();
   }, [refreshCoverInfo]);
+
+  useEffect(() => {
+    startDownloadTracking();
+  }, []);
 
   // The tray icon's right-click menu can jump to a screen.
   useEffect(() => {
@@ -651,6 +657,8 @@ export default function App() {
           }}
         />
       )}
+
+      <DownloadsButton />
 
       {showSetup && (
         <SetupDialog

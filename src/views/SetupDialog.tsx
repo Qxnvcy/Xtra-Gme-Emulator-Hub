@@ -5,6 +5,7 @@ import { formatBytes } from "../format";
 import { MAKER_ORDER, makerOf } from "../makers";
 import { systemColor } from "../theme/prefs";
 import type { EmulatorInfo, InstallProgress } from "../types";
+import { queueDownloads, trackInstall } from "../downloads";
 
 interface ConsoleEntry {
   id: string;
@@ -96,14 +97,24 @@ export default function SetupDialog({ emulators, onFinished, onChanged, onOpenGa
       return next;
     });
     setStep("install");
+    queueDownloads(
+      ids.map((id) => ({ id, name: emulators.find((e) => e.id === id)?.name ?? id })),
+    );
     for (const id of ids) {
       setStatus((s) => ({ ...s, [id]: { state: "working" } }));
-      try {
-        await api.installEmulator(id, false);
-        setStatus((s) => ({ ...s, [id]: { state: "ok" } }));
-      } catch (err) {
-        setStatus((s) => ({ ...s, [id]: { state: "failed", message: String(err) } }));
-      }
+      let failure: string | null = null;
+      await trackInstall(id, async () => {
+        try {
+          await api.installEmulator(id, false);
+        } catch (err) {
+          failure = String(err);
+          throw err;
+        }
+      });
+      setStatus((s) => ({
+        ...s,
+        [id]: failure === null ? { state: "ok" } : { state: "failed", message: failure },
+      }));
       setProgress((p) => {
         const { [id]: _done, ...rest } = p;
         return rest;
@@ -335,6 +346,12 @@ export default function SetupDialog({ emulators, onFinished, onChanged, onOpenGa
         {(step === "install" || step === "done") && (
           <>
             <h2>{step === "install" ? "Setting things up…" : "All done"}</h2>
+            {step === "install" && (
+              <p className="muted">
+                You don't have to wait. Close this and explore the hub; downloads keep
+                going in the background. Track them with the button in the bottom right.
+              </p>
+            )}
             {plan
               .filter((p) => status[p.emu.id])
               .map((p) => {
@@ -379,6 +396,13 @@ export default function SetupDialog({ emulators, onFinished, onChanged, onOpenGa
                   </div>
                 );
               })}
+            {step === "install" && (
+              <div className="actions">
+                <button className="primary" onClick={() => void finish()}>
+                  Close and explore the hub
+                </button>
+              </div>
+            )}
             {step === "done" && (
               <>
                 <p className="muted">

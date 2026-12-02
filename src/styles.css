@@ -500,3 +500,20 @@ button.kebab:hover, button.kebab[aria-expanded="true"] { color: var(--text); bor
   transform: rotate(2deg) scale(1.04); opacity: .92; box-shadow: 0 14px 36px rgba(0,0,0,.55);
 }
 body.reordering, body.reordering * { cursor: grabbing !important; user-select: none; }
+
+
+/* Downloads button and panel */
+.dl-wrap { position: fixed; right: 18px; bottom: 18px; z-index: 900; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.dl-btn { position: relative; width: 52px; height: 52px; padding: 0; border-radius: 50%; background: var(--panel); border: var(--bw) solid var(--border); display: grid; place-items: center; box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+.dl-btn svg { position: absolute; inset: 0; }
+.dl-track { fill: none; stroke: var(--border); stroke-width: 3; }
+.dl-ring { fill: none; stroke: #3b9bff; stroke-width: 3.5; stroke-linecap: round; transition: stroke-dashoffset .3s; }
+.dl-arrow { fill: none; stroke: var(--text, #fff); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.dl-count { position: absolute; top: -3px; right: -3px; min-width: 18px; height: 18px; border-radius: 9px; background: #3b9bff; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+.dl-panel { width: min(340px, calc(100vw - 36px)); max-height: 60vh; overflow: auto; background: var(--panel); border: var(--bw) solid var(--border); border-radius: var(--r-lg); padding: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
+.dl-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.dl-empty { margin: 4px 0; }
+.dl-item { padding: 8px 0; border-top: 1px solid var(--border); }
+.dl-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.dl-item progress { width: 100%; margin-top: 6px; }
+.dl-line { font-size: 12px; margin-top: 4px; word-break: break-word; }
